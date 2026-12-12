@@ -107,7 +107,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default). RecordAmendmentAsync validates reason/approver, hashes the after-state and logs the amendment; the actual sync_outbox INSERT is a TODO comment. The handler is never registered or called, so there is no runtime effect.
 - **Environment override:** `SyncDeletion__CaptureAmendmentEvents`
 - **Relevance:** Nothing at runtime on this branch (DeletionSyncHandler is dead code; no outbox write exists). **Read by:** `src/Sync.Agent/DeletionSync/DeletionSyncHandler.cs:56` (DeletionSyncHandler.RecordAmendmentAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** `sync_outbox`
@@ -133,7 +133,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default). RecordDeletionAsync hashes the before-state and logs the deletion; the sync_outbox INSERT is a TODO comment. The handler is never registered or called, so there is no runtime effect.
 - **Environment override:** `SyncDeletion__CaptureDeleteEvents`
 - **Relevance:** Nothing at runtime on this branch (DeletionSyncHandler is dead code). **Read by:** `src/Sync.Agent/DeletionSync/DeletionSyncHandler.cs:34` (DeletionSyncHandler.RecordDeletionAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** `sync_outbox`
@@ -159,7 +159,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default). Not read anywhere.
 - **Environment override:** `SyncDeletion__UseApplicationCapture`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -185,7 +185,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `false` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `false`
   - What the default means today: false (implicit). Not read anywhere; no trigger creation code exists.
 - **Environment override:** `SyncDeletion__UseTriggers`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -211,7 +211,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default). In DeletionSyncHandler.RecordAmendmentAsync an amendment with an empty ApprovedBy throws InvalidOperationException "Amendment approver is required ...". However, DeletionSyncHandler is never registered in DI or called, and DeletionSyncOptions is never bound, so at runtime nothing reaches this check.
 - **Environment override:** `SyncDeletion__AmendmentRequiresApprover`
 - **Relevance:** Nothing at runtime on this branch (Sync.Agent DeletionSyncHandler is dead code; the sync_outbox INSERT is a TODO). **Read by:** `src/Sync.Agent/DeletionSync/DeletionSyncHandler.cs:70` (DeletionSyncHandler.RecordAmendmentAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** `sync_outbox`
@@ -237,7 +237,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default). In RecordAmendmentAsync an amendment with an empty AmendmentReason throws InvalidOperationException "Amendment reason is required ...". The handler is never registered or called, so there is no runtime effect.
 - **Environment override:** `SyncDeletion__AmendmentRequiresReason`
 - **Relevance:** Nothing at runtime on this branch (DeletionSyncHandler is dead code). **Read by:** `src/Sync.Agent/DeletionSync/DeletionSyncHandler.cs:63` (DeletionSyncHandler.RecordAmendmentAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** `sync_outbox`
@@ -263,7 +263,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs)
+  - Default sources: code `true` (options:DeletionSyncOptions, src/SharedKernel/Configuration/DeletionSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default). ValidateBulkDeleteAsync returns CanProceed=false, BackupRequired=true with a "A backup must be created before this operation can proceed" reason when the count exceeds the threshold. The handler is never registered or called, so there is no runtime effect.
 - **Environment override:** `SyncDeletion__BulkDeleteRequiresBackup`
 - **Relevance:** Nothing at runtime on this branch (DeletionSyncHandler is dead code). **Read by:** `src/Sync.Agent/DeletionSync/DeletionSyncHandler.cs:109` (DeletionSyncHandler.ValidateBulkDeleteAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -293,7 +293,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:IdGenerationOptions, src/SharedKernel/Configuration/IdGenerationOptions.cs)
+  - Default sources: code `true` (options:IdGenerationOptions, src/SharedKernel/Configuration/IdGenerationOptions.cs); sentinel `true`
   - What the default means today: true (code default; not in any appsettings template). Not read: IdGenerationOptions is never bound or injected, and no seed computation or overlap validation exists in src.
 - **Environment override:** `IdGeneration__ValidateNoOverlap`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -323,7 +323,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:PacksOptions, src/SharedKernel/Configuration/PacksOptions.cs)
+  - Default sources: code `true` (options:PacksOptions, src/SharedKernel/Configuration/PacksOptions.cs); sentinel `true`
   - What the default means today: true (code default; not in any appsettings template). PackEnvelope.ReadAndVerifyAsync throws PackRefusal.NotSigned ("the pack is unsigned and unsigned packs are refused here. Nothing was read.") for an unsigned pack. At install this fails the site-data load; in the Sync Agent sweep the pack is moved to rejected/ with the reason beside it.
 - **Environment override:** `Packs__RequireSignedInbound`
 - **Relevance:** Install pipeline site-data step (InstallerPipeline -> PolicyPackApplier.ApplyAsync, PackType.SiteData) and the Sync Agent inbound sweep (PackSyncWorker -> PolicyPackApplier.ApplyInboundAsync every Packs:ApplyIntervalMinutes); writes to the node's MySQL tables named in the pack, the pack ledger, and the packs inbound/applied/rejected folders. **Read by:** `src/Installer.Core/Packs/PolicyPackApplier.cs:104` (PolicyPackApplier.ApplyAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** `sync_outbox`
@@ -352,7 +352,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:PrecheckOptions, src/SharedKernel/Configuration/PrecheckOptions.cs)
+  - Default sources: code `false` (options:PrecheckOptions, src/SharedKernel/Configuration/PrecheckOptions.cs); sentinel `false`
   - What the default means today: false (implicit; packaging/config-templates/appsettings.json also sets false). Not read: there is no antivirus-exclusion precheck registered or implemented, so nothing is checked, warned or blocked.
 - **Environment override:** `Precheck__BlockOnMissingAvExclusions`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -378,7 +378,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:PrecheckOptions, src/SharedKernel/Configuration/PrecheckOptions.cs)
+  - Default sources: code `false` (options:PrecheckOptions, src/SharedKernel/Configuration/PrecheckOptions.cs); sentinel `false`
   - What the default means today: false (implicit; packaging/config-templates/appsettings.json also sets false). The PENDING_REBOOT precheck reports Warning with ERP-INST-PRE-0011 "A Windows reboot is pending. Recommended to reboot before installing." and the install continues.
 - **Environment override:** `Precheck__BlockOnPendingReboot`
 - **Relevance:** Installer precheck phase (PrecheckRunner, InstallerPipeline). Windows only: on Linux the check always passes. **Read by:** `src/Installer.Actions/Prechecks/PendingRebootCheck.cs:50` (PendingRebootCheck.ExecuteAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -407,7 +407,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:MySqlServiceOptions, src/SharedKernel/Configuration/ServicesOptions.cs)
+  - Default sources: code `true` (options:MySqlServiceOptions, src/SharedKernel/Configuration/ServicesOptions.cs); sentinel `true`
   - What the default means today: true (code default; not in any appsettings template). MyIniWriter writes innodb_flush_log_at_trx_commit = 1 and sync_binlog = 1 (with innodb_doublewrite = ON always), so committed transactions survive a power cut.
 - **Environment override:** `Services__MySql__StrictDurability`
 - **Relevance:** Generated <DataRoot>/mysql/my.ini written by MySqlBootstrapper during the install's database bootstrap; every voucher/ledger write on the node's MySQL thereafter. **Read by:** `src/Installer.Actions/Database/MyIniWriter.cs:34` (MyIniWriter.Render) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -432,7 +432,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:MySqlServiceOptions, src/SharedKernel/Configuration/ServicesOptions.cs)
+  - Default sources: code `false` (options:MySqlServiceOptions, src/SharedKernel/Configuration/ServicesOptions.cs); sentinel `false`
   - What the default means today: false (implicit; not in any appsettings template). The database bootstrap probes the data directory by writing a file and reading it back in another case; on a case-insensitive volume the plan is REFUSED with the TableNameCaseGuard explanation, and the install stops before any change (ERP-INST-DB-REFUSED, "Database bootstrap refused - nothing was installed"). On a case-sensitive volume the switch has no effect (lower_case_table_names=0).
 - **Environment override:** `Services__MySql__AcceptCaseFolding`
 - **Relevance:** Installer database bootstrap (MySqlBootstrapper.PlanAsync / apply), install pipeline dry run and apply (InstallerPipeline database plan step), generated <DataRoot>/mysql/my.ini, the node's MySQL data directory. **Read by:** `src/Installer.Actions/Database/MySqlBootstrapper.cs:95` (MySqlBootstrapper.PlanAsync), `src/Installer.Actions/Database/MySqlBootstrapper.cs:112` (MySqlBootstrapper.PlanAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -461,7 +461,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:FileSyncOptions, src/SharedKernel/Configuration/FileSyncOptions.cs)
+  - Default sources: code `false` (options:FileSyncOptions, src/SharedKernel/Configuration/FileSyncOptions.cs); sentinel `false`
   - What the default means today: false (implicit; packaging/config-templates/appsettings.json also sets false). Each FileSync cycle logs "File sync is disabled. Skipping scan cycle." and returns; attachments are not scanned or hashed.
 - **Environment override:** `FileSync__Enabled`
 - **Relevance:** Installer Agent background worker (Worker -> FileSyncMonitor), the <DataRoot>/attachments folder (read only), agent log. External NLDR file endpoint/SFTP is configured but not called. **Read by:** `src/Installer.Agent/FileSync/FileSyncMonitor.cs:40` (FileSyncMonitor.ExecuteAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -491,7 +491,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:FileSyncDeduplicationOptions, src/SharedKernel/Configuration/FileSyncOptions.cs)
+  - Default sources: code `true` (options:FileSyncDeduplicationOptions, src/SharedKernel/Configuration/FileSyncOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging/config-templates/appsettings.json also sets true). No code reads it: FileSyncMonitor hashes every file under <DataRoot>/attachments with SHA-256 and treats ALL of them as pending (the check against a file_sync_registry table is a TODO in the code).
 - **Environment override:** `FileSync__Deduplication__SkipIfHashUnchanged`
 - **Relevance:** Nothing at present. It sits in the Installer Agent's FileSync options, which drive FileSyncMonitor. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -521,7 +521,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:FileSyncInboundOptions, src/SharedKernel/Configuration/FileSyncOptions.cs)
+  - Default sources: code `false` (options:FileSyncInboundOptions, src/SharedKernel/Configuration/FileSyncOptions.cs); sentinel `false`
   - What the default means today: false (implicit; packaging/config-templates/appsettings.json also sets false). No code reads it; there is no inbound file-sync implementation on this branch.
 - **Environment override:** `FileSync__Inbound__Enabled`
 - **Relevance:** Nothing at present. **Read by:** `src/Installer.Agent/FileSync/FileSyncMonitor.cs:40` (FileSyncMonitor.ExecuteAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -551,7 +551,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs)
+  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging template also true). Not read: BuildPayload always sends PendingFilesCount = 0 (a literal), so the dashboard never receives a real pending-files figure.
 - **Environment override:** `Heartbeat__Payload__IncludeFilesSyncStatus`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -577,7 +577,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs)
+  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging template also true). Not read: BuildPayload always sends LastSyncTimestamp (time of the last ledger pack produced, from <DataRoot>/sync/pack-ledger.json) and PendingOutboxCount = 0 (a literal).
 - **Environment override:** `Heartbeat__Payload__IncludeSyncStatus`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -603,7 +603,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs)
+  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging template also true). Not read: HeartbeatMonitor.BuildPayload always computes and sends DiskUsagePercent (or -1 if it cannot be read).
 - **Environment override:** `Heartbeat__Payload__IncludeDiskUsage`
 - **Relevance:** Nothing at present (the heartbeat payload is built unconditionally). **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -629,7 +629,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs)
+  - Default sources: code `true` (options:HeartbeatPayloadOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging template also true). Not read: BuildPayload always sends HealthStatus = "Live" (a literal), not a measured service health.
 - **Environment override:** `Heartbeat__Payload__IncludeHealthStatus`
 - **Relevance:** Nothing at present. **Not read by any non-test code on `baseline/net10-retarget`** (the options class binds it; this pass found no line that reads the property).
@@ -659,7 +659,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:CacheComponentOptions, src/SharedKernel/Configuration/ComponentsOptions.cs)
+  - Default sources: code `true` (options:CacheComponentOptions, src/SharedKernel/Configuration/ComponentsOptions.cs); sentinel `true`
   - What the default means today: true (code default; no appsettings template sets it). ComponentsOptions.EnabledGroups() returns ["core","cache"], so the service-map loader returns the ePACSCache entry and the installer registers and starts it alongside MySQL, the Sync Agent and the Installer Agent.
 - **Environment override:** `Components__Cache__Enabled`
 - **Relevance:** Install pipeline topology step (InstallerPipeline), repair (RepairEngine re-registration), upgrade/rollback (InstalledServiceMapLoader reading the installed map). Services in topology/infrastructure.*.yaml and topology/service-map.l2r2.*.yaml tagged group "cache" (ePACSCache). Indirectly every ERP service whose generated config points Caching:Configuration at 127.0.0.1:${Services:Cache:Port} (packaging/config-templates/appsettings.Site.template.json). **Read by:** `src/Installer.Core/Pipeline/InstallerPipeline.cs:345` (InstallerPipeline.RunInstallAsync), `src/Installer.Core/Pipeline/InstallerPipeline.cs:349` (InstallerPipeline.RunInstallAsync), `src/Installer.Core/Repair/RepairEngine.cs:145` (RepairEngine.RepairAsync), `src/Installer.Core/Upgrade/InstalledServiceMapLoader.cs:39` (InstalledServiceMapLoader.LoadAsync), `src/SharedKernel/Configuration/ComponentsOptions.cs:33` (ComponentsOptions.EnabledGroups), `src/SharedKernel/Configuration/ComponentsOptions.cs:38` (ComponentsOptions.EnabledGroups) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -689,7 +689,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:BackupOptions, src/SharedKernel/Configuration/BackupOptions.cs)
+  - Default sources: code `true` (options:BackupOptions, src/SharedKernel/Configuration/BackupOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging/config-templates/appsettings.json also sets true). When BackupEngine.ValidateTargetAsync selects the first target with enough free space and that target shares the data root's volume, it logs "Backup target is on same volume as data. Consider using external storage." and continues. The SameVolumeAsData flag is set on the validation result either way.
 - **Environment override:** `Backup__WarnOnSameVolume`
 - **Relevance:** Every backup taken through BackupEngine.CreateBackupAsync: the manual backup command (InstallerPipeline, BackupType.Manual), the pre-upgrade backup (UpgradeEngine, BackupType.PreUpgrade) and the safety backup before a restore (RestoreEngine, BackupType.PreRestore). Only the installer log is affected. **Read by:** `src/BackupRestore/Backup/BackupEngine.cs:453` (BackupEngine.ValidateTargetAsync) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -718,7 +718,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `false`
-  - Default sources: code `false` (options:EventingComponentOptions, src/SharedKernel/Configuration/ComponentsOptions.cs)
+  - Default sources: code `false` (options:EventingComponentOptions, src/SharedKernel/Configuration/ComponentsOptions.cs); sentinel `false`
   - What the default means today: false (implicit bool default; no appsettings template sets it). EnabledGroups() omits "eventing", so the Kafka service is not registered, and the install pipeline adds a step line saying "Eventing (Kafka + JRE, ~290 MB) is NOT installed ... Enable Components:Eventing:Enabled if this site needs it."
 - **Environment override:** `Components__Eventing__Enabled`
 - **Relevance:** Install pipeline topology step and its step report (InstallerPipeline), repair (RepairEngine), upgrade/rollback (InstalledServiceMapLoader). Service ePACSEventing in topology/infrastructure.*.yaml. Data folders for eventing are created by DataRootInitializer regardless of this switch. **Read by:** `src/Installer.Core/Pipeline/InstallerPipeline.cs:345` (InstallerPipeline.RunInstallAsync), `src/Installer.Core/Pipeline/InstallerPipeline.cs:349` (InstallerPipeline.RunInstallAsync), `src/Installer.Core/Repair/RepairEngine.cs:145` (RepairEngine.RepairAsync), `src/Installer.Core/Upgrade/InstalledServiceMapLoader.cs:39` (InstalledServiceMapLoader.LoadAsync), `src/SharedKernel/Configuration/ComponentsOptions.cs:33` (ComponentsOptions.EnabledGroups), `src/SharedKernel/Configuration/ComponentsOptions.cs:38` (ComponentsOptions.EnabledGroups) · **Reached from:** no controller action, screen or job found within 4 call hops of the readers · **Tables:** none named in the readers' SQL
@@ -748,7 +748,7 @@ Sections, most significant first: [SyncDeletion](#sec-syncdeletion) (7), [IdGene
 
 - **Values:** `true`, `false` (bool)
 - **Default:** `true`
-  - Default sources: code `true` (options:HeartbeatOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs)
+  - Default sources: code `true` (options:HeartbeatOptions, src/SharedKernel/Configuration/HeartbeatOptions.cs); sentinel `true`
   - What the default means today: true (code default; packaging/config-templates/appsettings.json also sets true). Every Heartbeat:IntervalSeconds the agent reads <DataRoot>/config/site.epcfg (pacs_id, state_code, district_code); if the site pack is missing or lacks pacs_id/state_code it sends nothing and logs why. Otherwise it POSTs a JSON payload (PACS id, state, DCCB=district, disk usage %, last ledger pack time from <DataRoot>/sync/pack-ledger.json, installed version, uptime). Failures are counted; after CircuitBreakerThreshold consecutive failures one cycle is skipped and the counter resets. Transport "WebSocket" falls back to HTTPS in code.
 - **Environment override:** `Heartbeat__Enabled`
 - **Relevance:** Installer Agent background worker (HeartbeatMonitor), external CoopsIndia Dashboard pacsStatus endpoint, outbound HTTPS from the node, agent log. **Read by:** `harness/src/Nldr.Api/Sync/NldrIngestService.cs:43` (INldrIngestService.IngestAsync), `src/Installer.Actions/Install/HarnessConfigGenerator.cs:210` (HarnessConfigGenerator.BuildObservabilityConfig), `src/Installer.Actions/Install/HarnessConfigGenerator.cs:213` (HarnessConfigGenerator.BuildObservabilityConfig), `src/Installer.Agent/FileSync/FileSyncMonitor.cs:40` (FileSyncMonitor.ExecuteAsync), `src/Installer.Agent/Heartbeat/HeartbeatMonitor.cs:43` (HeartbeatMonitor.ExecuteAsync) · **Reached from:** `POST api/sync/ingest` · **Tables:** `ack_log`, `apply_status`, `nldr_business_loan`, `nldr_business_voucher`, `nldr_outbox`, `received_event`, `sequence_gap`, `sync_inbox`, `voucher_no`
