@@ -84,10 +84,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           docker run -d --name fp-mysql -p 13399:3306             -e MYSQL_ROOT_PASSWORD=fp -e MYSQL_DATABASE=epacs mysql:8.4             --lower-case-table-names=0 --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
-          for i in $(seq 1 60); do
-            docker exec fp-mysql mysqladmin ping -pfp >/dev/null 2>&1 && break
+          # Wait for a real login, not a ping: mysqladmin ping exits 0 even on "Access denied", and
+          # the image's first start runs a temporary server before root's password is set, so a
+          # ping-based wait could end early and the next query fail (13 Dec 2026, run 49059577543).
+          ready=""
+          for i in $(seq 1 90); do
+            if docker exec fp-mysql mysql -pfp -e "SELECT 1" >/dev/null 2>&1; then ready=yes; break; fi
             sleep 2
           done
+          [ -n "$ready" ] || { docker logs fp-mysql | tail -50; exit 1; }
           docker exec fp-mysql mysql -pfp -e "SELECT @@lower_case_table_names, VERSION();"
           # The pack round-trip test drives REAL mysqldump/mysql clients on the runner against
           # this server (PackLiveTests); without the clients it skips, naming the variable.
@@ -106,10 +111,13 @@ jobs:
         # dependency is present, so a skip is a failure - a skip here would be the CI equivalent
         # of rc=0 meaning nothing.
         if: runner.os == 'Linux'
-        run: |
-          skipped=$(grep -o 'skipped="[0-9]*"' artifacts/test-results/installer.trx | head -1 | grep -o '[0-9]*')
-          echo "skipped on Linux: ${skipped:-0}"
-          test "${skipped:-0}" -eq 0 || { echo "::error::${skipped} test(s) skipped on the leg where every dependency is present"; exit 1; }
+        #
+        # Except one kind, which no leg of this workflow can supply: tests that read a SIBLING
+        # repository of the estate (the meta repo's build/config-hygiene.py, l3_Loans, l3_FAS,
+        # l3_ERPClient). This job checks out l3_installer alone, so those five always skip here,
+        # and counting them made this step fail on every run that got this far (13 Dec 2026).
+        # They are listed by name below, never silently passed; every other skip still fails.
+        run: python3 .github/scripts/check-skips.py artifacts/test-results/installer.trx
 
       - name: Render the QA evidence pack from this run's TRX
         if: runner.os == 'Linux'

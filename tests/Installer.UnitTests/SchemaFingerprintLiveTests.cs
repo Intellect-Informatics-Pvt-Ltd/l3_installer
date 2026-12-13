@@ -20,6 +20,9 @@ namespace Installer.UnitTests;
 /// A skipped test is honest; a test that silently passes because it did nothing is not, so the
 /// skip reason names the variable.
 /// </summary>
+// One server, one database: these classes must not run at the same time, or a table one creates
+// lands between another's two captures and reads as drift.
+[Collection(LiveMySql.Name)]
 public sealed class SchemaFingerprintLiveTests
 {
     private static string? ConnectionString => Environment.GetEnvironmentVariable("EPACS_TEST_MYSQL");
@@ -28,8 +31,41 @@ public sealed class SchemaFingerprintLiveTests
     private static MySqlSchemaFingerprinter Fingerprinter =>
         new(NullLogger<MySqlSchemaFingerprinter>.Instance);
 
-    private static async Task<SchemaFingerprint> CaptureAsync() =>
-        await Fingerprinter.CaptureAsync(ConnectionString!, "epacs");
+    private static async Task<SchemaFingerprint> CaptureAsync()
+    {
+        await Fixture.Value;
+        return await Fingerprinter.CaptureAsync(ConnectionString!, "epacs");
+    }
+
+    // The shared shape the assertions below read. It used to exist only in the database these
+    // tests were first written against, so on any fresh server (CI's included) every one of them
+    // failed on a missing fa_voucher. Created once per run, idempotently; never mutated by a test.
+    // PacsId is declared mixed-case on purpose: see the lower-casing test.
+    private static readonly Lazy<Task> Fixture = new(() => EnsureFixtureAsync());
+
+    private static async Task EnsureFixtureAsync()
+    {
+        await ExecuteAsync(@"
+            CREATE TABLE IF NOT EXISTS fa_voucher (
+              id BIGINT NOT NULL,
+              PacsId INT NOT NULL,
+              amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+              narration VARCHAR(500) NULL,
+              spare VARCHAR(50) NULL,
+              PRIMARY KEY (id, PacsId),
+              KEY idx_voucher_pacs (PacsId, amount)
+            ) ENGINE=InnoDB");
+        await ExecuteAsync(@"
+            CREATE TABLE IF NOT EXISTS fa_voucherdetails (
+              id BIGINT NOT NULL PRIMARY KEY,
+              voucher_id BIGINT NOT NULL,
+              voucher_pacs INT NOT NULL,
+              CONSTRAINT fk_vd_voucher FOREIGN KEY (voucher_id, voucher_pacs) REFERENCES fa_voucher (id, PacsId)
+            ) ENGINE=InnoDB");
+        await ExecuteAsync(@"
+            CREATE OR REPLACE VIEW v_voucher_summary AS
+              SELECT PacsId, SUM(amount) AS total FROM fa_voucher GROUP BY PacsId");
+    }
 
     [SkippableFact]
     public async Task Captures_tables_columns_indexes_keys_and_views()

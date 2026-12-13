@@ -96,7 +96,10 @@ public sealed class MediaBuilderTests : IDisposable
         foreach (var p in result.Payloads)
         {
             var path = Path.Combine(result.OutputDirectory, p.File);
-            var actual = Convert.ToHexString(await SHA256.HashDataAsync(File.OpenRead(path))).ToLowerInvariant();
+            // Closed before Dispose deletes the tree: on Windows an open handle makes the delete throw.
+            string actual;
+            await using (var stream = File.OpenRead(path))
+                actual = Convert.ToHexString(await SHA256.HashDataAsync(stream)).ToLowerInvariant();
 
             p.Sha256.Should().Be(actual);
             p.SizeBytes.Should().Be(new FileInfo(path).Length);

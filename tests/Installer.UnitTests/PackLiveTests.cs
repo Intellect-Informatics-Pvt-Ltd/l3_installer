@@ -21,6 +21,9 @@ namespace Installer.UnitTests;
 /// and <c>EPACS_TEST_MYSQL_BIN</c> (a directory holding mysql and mysqldump); skips otherwise,
 /// naming both.
 /// </summary>
+// One server, one database: these classes must not run at the same time, or a table one creates
+// lands between another's two captures and reads as drift.
+[Collection(LiveMySql.Name)]
 public sealed class PackLiveTests : IDisposable
 {
     private static string? Conn => Environment.GetEnvironmentVariable("EPACS_TEST_MYSQL");

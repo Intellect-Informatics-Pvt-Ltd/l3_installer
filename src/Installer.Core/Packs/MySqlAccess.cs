@@ -117,7 +117,7 @@ public sealed class MySqlAccess : IMySqlAccess
         var args =
             $"--host=127.0.0.1 --port={_services.Value.MySql.Port.ToString(CultureInfo.InvariantCulture)} --user=root " +
             "--no-create-info --replace --skip-triggers --single-transaction --hex-blob --set-gtid-purged=OFF --skip-comments " +
-            $"--result-file=\"{outputFile}\"{where} {DatabaseName} `{Escape(table)}`";
+            $"--result-file=\"{outputFile}\"{where} {DatabaseName} {DumpTableArgument(table)}";
         var env = password is null ? null : new Dictionary<string, string>(StringComparer.Ordinal) { ["MYSQL_PWD"] = password };
         var result = await _runner.RunAsync(Bin("mysqldump"), args, secrets: password is null ? null : [password], environment: env, cancellationToken: ct);
         if (!result.Succeeded)
@@ -143,4 +143,15 @@ public sealed class MySqlAccess : IMySqlAccess
     }
 
     private static string Escape(string identifier) => identifier.Replace("`", "``", StringComparison.Ordinal);
+
+    /// <summary>
+    /// mysqldump takes a table as a plain argument, not as SQL: wrapped in backticks it looks for
+    /// a table whose name contains them, and fails with "Couldn't find table" (13 Dec 2026, the
+    /// first time the pack test ran against a real server). The estate's table names are plain
+    /// identifiers; anything else is refused here rather than passed to a command line.
+    /// </summary>
+    internal static string DumpTableArgument(string table) =>
+        System.Text.RegularExpressions.Regex.IsMatch(table, "^[A-Za-z0-9_$]+$")
+            ? table
+            : throw new ArgumentException($"'{table}' is not a plain table name; mysqldump is only ever given one.", nameof(table));
 }

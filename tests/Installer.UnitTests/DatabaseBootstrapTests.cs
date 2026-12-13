@@ -265,10 +265,20 @@ public sealed class DatabaseBootstrapTests : IDisposable
         await File.WriteAllTextAsync(ddl, "CREATE TABLE t (id INT);");
 
         var seenArguments = new List<string>();
+        // Every call answers a larger number, so the census after the baseline is above the one
+        // before it. A constant answer (this test once said "1189" to every call) makes the
+        // bootstrap's own "did anything land?" gate refuse, which is that gate working, not this
+        // test's subject. Only reached where the temp directory is case-sensitive (Linux).
+        var calls = 0;
         _runner.Setup(r => r.RunAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                                       It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()))
                .Callback((string _, string args, string? _, string? _, IReadOnlyCollection<string>? _, IReadOnlyDictionary<string, string>? _, CancellationToken _) => seenArguments.Add(args))
-               .ReturnsAsync(new ProcessResult { ExitCode = 0, StandardOutput = "1189", StandardError = "" });
+               .ReturnsAsync(() => new ProcessResult
+               {
+                   ExitCode = 0,
+                   StandardOutput = (1189 + Interlocked.Increment(ref calls)).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                   StandardError = ""
+               });
 
         await Build().ExecuteAsync(ddl);
 
