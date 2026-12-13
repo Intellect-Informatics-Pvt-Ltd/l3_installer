@@ -198,10 +198,15 @@ jobs:
         shell: pwsh
         continue-on-error: false
         run: |
+          # exit 2 means "built but unsigned", which is the expected outcome here - so a non-zero
+          # exit must not end the step before the check below, and the step must not end on that
+          # 2 either: GitHub's pwsh wrapper exits with the last native exit code. Both made this
+          # step fail with a correct medium on disk (13 Dec 2026, the first run to reach it).
+          $PSNativeCommandUseErrorActionPreference = $false
           dotnet run --project src/Installer.MediaBuilder -c Release -- `
             build --spec samples/media-spec.yaml --out artifacts/medium --groups core --unsigned
-          # exit 2 means "built but unsigned", which is the expected outcome here.
           if ($LASTEXITCODE -ne 2) { throw "expected exit 2 (built, unsigned); got $LASTEXITCODE" }
+          exit 0
 
       - name: Verify the assembled medium
         shell: pwsh
