@@ -156,6 +156,80 @@ public sealed class PayloadConfigRewriterTests : IDisposable
         }
     }
 
+    // ── The state layer (13 Dec 2026) ───────────────────────────────────────────────────────
+    // A state node runs ASPNETCORE_ENVIRONMENT=<ST>; ASP.NET reads appsettings.<ST>.json last and
+    // its keys win. Shapes below are the real ones measured on r2-dev-ap / r2-dev-mh.
+
+    private static ServiceMapEntry StateApp(string name, int port) => App(name, port) with
+    {
+        Environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["ASPNETCORE_ENVIRONMENT"] = "${epcfg:state_code}",
+            ["DOTNET_ROLL_FORWARD"] = "LatestPatch"
+        }
+    };
+
+    private static SiteTokenSource BoundTo(string state)
+    {
+        var tokens = new SiteTokenSource();
+        tokens.Bind(new SiteConfigPack { Signature = "s", PacsId = state + "-0001", StateCode = state, DataRoot = "/data/epacs" });
+        return tokens;
+    }
+
+    private const string StateLayer = """
+        {
+          "Urls": "http://0.0.0.0:7010",
+          "ConnectionStrings": { "conn": "REPLACE_VIA_ENV", "DBName": "StateClusterDb" },
+          "APIKeys": { "PacsAPIUrl": "http://10.20.30.40:7001/api/v1/", "EKYCAadharOtpapiUrl": "http://203.112.135.169:8079/x/" },
+          "Caching": { "StateCode": "AP", "Redis": { "ConnectionString": "10.20.30.41:6379,password=x" } },
+          "Observability": { "ServiceName": "fas-ap" }
+        }
+        """;
+
+    private string WriteLayer(string service, string environment, string json)
+    {
+        var path = Path.Combine(Services, service, $"appsettings.{environment}.json");
+        File.WriteAllText(path, json);
+        return path;
+    }
+
+    [Fact]
+    public async Task The_state_layer_the_service_runs_under_gets_the_nodes_facts_too()
+    {
+        _secrets.Setup(s => s.RetrieveAsync(PayloadConfigRewriter.AppPasswordSecretKey, It.IsAny<CancellationToken>())).ReturnsAsync(Password);
+        WriteService("l3_FAS", """{ "Urls": "http://0.0.0.0:5010", "APIKeys": { "PacsAPIUrl": "http://192.168.25.131:5001/api/v1/" } }""");
+        var ap = WriteLayer("l3_FAS", "AP", StateLayer);
+        var other = WriteLayer("l3_FAS", "GJ", StateLayer);
+        var overlay = WriteOverlay(Overlay.Replace("\"Configuration\": \"127.0.0.1:6379\"", "\"Configuration\": \"127.0.0.1:6379\", \"Redis\": { \"ConnectionString\": \"127.0.0.1:6379,abortConnect=false\" }", StringComparison.Ordinal));
+
+        var rewriter = new PayloadConfigRewriter(_secrets.Object, NullLogger<PayloadConfigRewriter>.Instance, BoundTo("AP"));
+        var result = await rewriter.RewriteAsync(Services, overlay, WriteSiblings(Siblings), [StateApp("l3_FAS", 5010)]);
+
+        result.EnvironmentLayers.Should().Equal("l3_FAS/appsettings.AP.json");
+        var doc = JsonNode.Parse(File.ReadAllText(ap))!.AsObject();
+        doc["Urls"]!.GetValue<string>().Should().Be("http://0.0.0.0:5010", "the node binds where its service map and siblings look");
+        doc["APIKeys"]!["PacsAPIUrl"]!.GetValue<string>().Should().Be("http://127.0.0.1:5001/api/v1/");
+        doc["APIKeys"]!["EKYCAadharOtpapiUrl"]!.GetValue<string>().Should().StartWith("http://203.112.135.169", "an external integration is not a sibling");
+        doc["ConnectionStrings"]!["conn"]!.GetValue<string>().Should().StartWith("Server=127.0.0.1").And.Contain("Pwd='p4ss;with''special chars'");
+        doc["ConnectionStrings"]!["DBName"]!.GetValue<string>().Should().Be("StateClusterDb", "a bare name is not a connection string and gets no password");
+        doc["Caching"]!["Redis"]!["ConnectionString"]!.GetValue<string>().Should().Be("127.0.0.1:6379,abortConnect=false");
+        doc["Observability"]!["ServiceName"]!.GetValue<string>().Should().Be("fas-ap", "state policy and identity in the layer survive");
+
+        File.ReadAllText(other).Should().Be(StateLayer, "a layer for an environment the service does not run under is never read, so never touched");
+    }
+
+    [Fact]
+    public async Task Without_a_bound_site_no_state_layer_is_guessed()
+    {
+        WriteService("l3_FAS", """{ "Urls": "http://0.0.0.0:5010" }""");
+        var ap = WriteLayer("l3_FAS", "AP", StateLayer);
+
+        var result = await Build().RewriteAsync(Services, null, null, [StateApp("l3_FAS", 5010)]);
+
+        result.EnvironmentLayers.Should().BeEmpty();
+        File.ReadAllText(ap).Should().Be(StateLayer);
+    }
+
     [Fact]
     public async Task Refuses_a_service_that_runs_from_services_but_has_no_configuration()
     {
@@ -227,6 +301,76 @@ public sealed class PayloadConfigRewriterTests : IDisposable
 
         File.ReadAllText(path).Should().Be(first, "repair re-runs this and must not stack Pwd= entries");
         first.Should().ContainAll("Pwd=pw").And.NotContain("Pwd=pw;Pwd=");
+    }
+
+    /// <summary>
+    /// The real thing, when one has been staged: EPACS_STAGED_MEDIUM=&lt;stage dir&gt; written by
+    /// build/stage-l2r2-medium.py --state &lt;ST&gt;. Copies every service's appsettings*.json, rewrites them
+    /// as a node of that state would, and proves the state layer ends up local: base ports, sibling URLs on
+    /// 127.0.0.1, the node's Redis. Skipped (passes vacuously) when no stage is given.
+    /// </summary>
+    [Fact]
+    public async Task A_staged_state_medium_ends_up_local_in_every_state_layer()
+    {
+        var stage = System.Environment.GetEnvironmentVariable("EPACS_STAGED_MEDIUM");
+        if (string.IsNullOrWhiteSpace(stage) || !Directory.Exists(Path.Combine(stage, "services")))
+        {
+            return;
+        }
+
+        var state = JsonNode.Parse(File.ReadAllText(Path.Combine(stage, "config", "medium-state.json")))!["state"]!.GetValue<string>();
+#pragma warning disable CA1507 // "Services" is the JSON section's name, not this class's Services property
+        var apps = JsonNode.Parse(File.ReadAllText(Path.Combine(stage, "config", "appsettings.Applications.json")))!["Services"]!["Applications"]!.AsObject();
+#pragma warning restore CA1507
+        var entries = new List<ServiceMapEntry>();
+        foreach (var (name, app) in apps)
+        {
+            entries.Add(StateApp(name, app!["Port"]!.GetValue<int>()));
+            var source = Path.Combine(stage, "services", name);
+            Directory.CreateDirectory(Path.Combine(Services, name));
+            foreach (var f in Directory.GetFiles(source, "appsettings*.json"))
+            {
+                File.Copy(f, Path.Combine(Services, name, Path.GetFileName(f)));
+            }
+        }
+
+        _secrets.Setup(s => s.RetrieveAsync(PayloadConfigRewriter.AppPasswordSecretKey, It.IsAny<CancellationToken>())).ReturnsAsync("pw");
+        var overlay = WriteOverlay(Overlay.Replace("\"Configuration\": \"127.0.0.1:6379\"", "\"Configuration\": \"127.0.0.1:6379\", \"Redis\": { \"ConnectionString\": \"127.0.0.1:6379,abortConnect=false\" }", StringComparison.Ordinal));
+        var siblingsPath = Path.Combine(stage, "config", "sibling-urls.json");
+        var rewriter = new PayloadConfigRewriter(_secrets.Object, NullLogger<PayloadConfigRewriter>.Instance, BoundTo(state));
+
+        var result = await rewriter.RewriteAsync(Services, overlay, siblingsPath, entries);
+
+        var overlays = JsonNode.Parse(File.ReadAllText(Path.Combine(stage, "config", "medium-state.json")))!["overlays"]!.AsArray().Count;
+        result.EnvironmentLayers.Should().HaveCount(overlays, "every state overlay on the medium is a layer the node must own");
+
+        var siblings = JsonNode.Parse(File.ReadAllText(siblingsPath))!["services"]!.AsObject();
+        foreach (var layer in result.EnvironmentLayers)
+        {
+            var service = layer.Split('/')[0];
+            var doc = JsonNode.Parse(File.ReadAllText(Path.Combine(Services, layer)))!.AsObject();
+            var baseDoc = JsonNode.Parse(File.ReadAllText(Path.Combine(Services, service, "appsettings.json")))!.AsObject();
+            if (doc["Urls"] is not null)
+            {
+                doc["Urls"]!.ToJsonString().Should().Be(baseDoc["Urls"]!.ToJsonString(), layer);
+            }
+
+            if (doc["Caching"]?["Redis"]?["ConnectionString"] is JsonNode redis)
+            {
+                redis.GetValue<string>().Should().StartWith("127.0.0.1:", layer);
+            }
+
+            foreach (var (section, keys) in siblings[service]?.AsObject() ?? [])
+            {
+                foreach (var (key, _) in keys!.AsObject())
+                {
+                    if (doc[section]?[key] is JsonNode url)
+                    {
+                        url.GetValue<string>().Should().StartWith("http://127.0.0.1:", $"{layer} {section}:{key}");
+                    }
+                }
+            }
+        }
     }
 
     // ── Pure functions ───────────────────────────────────────────────────────

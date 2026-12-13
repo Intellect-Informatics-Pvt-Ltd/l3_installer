@@ -37,8 +37,8 @@ services:
     image: mysql:8.4
     ports:
       - "3307:3306"
+    env_file: env/pacs.env
     environment:
-      MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: epacs_pacs
     volumes:
       - pacs-mysql-data:/var/lib/mysql
@@ -48,7 +48,7 @@ services:
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -uroot"]
       interval: 5s
       retries: 10
 
@@ -57,8 +57,8 @@ services:
     image: mysql:8.4
     ports:
       - "3308:3306"
+    env_file: env/nldr.env
     environment:
-      MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: epacs_nldr
     volumes:
       - nldr-mysql-data:/var/lib/mysql
@@ -68,7 +68,7 @@ services:
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -uroot"]
       interval: 5s
       retries: 10
 

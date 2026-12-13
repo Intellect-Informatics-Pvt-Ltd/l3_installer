@@ -31,7 +31,7 @@
   <!-- ── Data / ORM ────────────────────────────────────────────── -->
   <ItemGroup>
     <PackageVersion Include="Dapper"                                  Version="2.1.35" />
-    <PackageVersion Include="MySqlConnector"                          Version="2.3.7" />
+    <PackageVersion Include="MySqlConnector"                          Version="2.6.2" />
     <PackageVersion Include="DbUp-MySql"                              Version="5.0.28" />
   </ItemGroup>
 

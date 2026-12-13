@@ -30,7 +30,7 @@ internal static class MediumFixture
         """;
 
     /// <summary>Writes the medium and returns a manifest whose payload entries hash to what was written.</summary>
-    public static ReleaseManifest Write(string mediaDir, string version = "3.2.1", bool withSiblingUrls = false, bool withClassification = false)
+    public static ReleaseManifest Write(string mediaDir, string version = "3.2.1", bool withSiblingUrls = false, bool withClassification = false, string? mediumState = null)
     {
         Directory.CreateDirectory(mediaDir);
 
@@ -45,6 +45,12 @@ internal static class MediumFixture
         if (withClassification)
         {
             File.WriteAllText(Path.Combine(config, "pacs-table-classification.json"), """{ "society": { "t": "PacsId" }, "master": [], "excluded": [] }""");
+        }
+
+        if (mediumState is not null)
+        {
+            // What build/stage-l2r2-medium.py --state <ST> writes (Installer.Core.Pipeline.MediumStateStamp).
+            File.WriteAllText(Path.Combine(config, "medium-state.json"), $$"""{ "state": "{{mediumState}}", "services": ["svc1"] }""");
         }
 
         Zip(config, Path.Combine(mediaDir, "config.zip"));

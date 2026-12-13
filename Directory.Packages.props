@@ -44,14 +44,14 @@
        verification is unimplemented - see ADR-0001), so treat this package's
        version as security-relevant, not incidental. -->
   <ItemGroup>
-    <PackageVersion Include="System.Security.Cryptography.Pkcs"         Version="10.0.0" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs"         Version="10.0.16" />
   </ItemGroup>
 
   <!-- Data. Schema fingerprinting reads INFORMATION_SCHEMA through a typed client rather than
        parsing the mysql client's tabular output: that keeps "no default at all" distinct from
        "defaults to NULL", which the estate's text-based reader needs a sentinel for. -->
   <ItemGroup>
-    <PackageVersion Include="MySqlConnector"                            Version="2.3.7" />
+    <PackageVersion Include="MySqlConnector"                            Version="2.6.2" />
   </ItemGroup>
 
   <!-- ── Serialisation ─────────────────────────────────────────────────────

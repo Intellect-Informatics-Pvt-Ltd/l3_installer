@@ -25,13 +25,24 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
 
     private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
 
+    /// <summary>
+    /// Top-level keys an environment layer may not move away from the base file: the port the
+    /// service binds. The topology (service map, health checks, sibling URLs) was generated from
+    /// the BASE file's <c>Urls</c>; Andhra Pradesh's overlays rebind 23 services to 7xxx/2xxx
+    /// ports (FAS 5010 -> 7010, DMS -> 7037, which is l3_figtransport's port), so without the pin an
+    /// AP node starts every service where no health check and no sibling looks for it.
+    /// </summary>
+    internal static readonly string[] PinnedToBase = ["Urls", "HostingPort"];
+
     private readonly ISecretStore _secrets;
     private readonly ILogger<PayloadConfigRewriter> _logger;
+    private readonly ISiteTokenSource? _siteTokens;
 
-    public PayloadConfigRewriter(ISecretStore secrets, ILogger<PayloadConfigRewriter> logger)
+    public PayloadConfigRewriter(ISecretStore secrets, ILogger<PayloadConfigRewriter> logger, ISiteTokenSource? siteTokens = null)
     {
         _secrets = secrets;
         _logger = logger;
+        _siteTokens = siteTokens;
     }
 
     public async Task<PayloadConfigResult> RewriteAsync(
@@ -50,6 +61,7 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
 
         var rewritten = new Dictionary<string, int>(StringComparer.Ordinal);
         var skipped = new List<string>();
+        var layers = new List<string>();
 
         foreach (var service in services)
         {
@@ -75,7 +87,29 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
             }
 
             var perService = siblings?.GetValueOrDefault(service.Name);
-            var count = await RewriteOneAsync(path, service.Name, overlay, perService, password, cancellationToken);
+            var (count, baseDoc) = await RewriteOneAsync(path, service.Name, overlay, perService, password, pinFrom: null, cancellationToken);
+
+            // THE STATE LAYER (13 Dec 2026). A state node runs with ASPNETCORE_ENVIRONMENT=<ST>, so
+            // ASP.NET reads appsettings.<ST>.json AFTER appsettings.json and every key it sets wins.
+            // The state overlays carry exactly the keys this rewriter exists to own: APIKeys to the
+            // state's servers (AP 738 URLs, MH 706), Urls on other ports (AP, 23 services),
+            // ConnectionStrings and the Redis endpoint (MH). Rewriting only the base file therefore
+            // left a state node calling the state data centre, on the wrong ports. The node's facts
+            // go into the layer that is read last, by the same three rules, plus the port pin.
+            foreach (var environment in EnvironmentNames(service))
+            {
+                var layer = Path.Combine(serviceDir, $"appsettings.{environment}.json");
+                if (!File.Exists(layer))
+                {
+                    continue;
+                }
+
+                var (layerCount, _) = await RewriteOneAsync(
+                    layer, $"{service.Name} ({Path.GetFileName(layer)})", overlay, perService, password, baseDoc, cancellationToken);
+                count += layerCount;
+                layers.Add($"{service.Name}/{Path.GetFileName(layer)}");
+            }
+
             rewritten[service.Name] = count;
             LogEvents.PayloadConfigRewritten(_logger, service.Name, count);
         }
@@ -90,8 +124,48 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
         {
             Rewritten = rewritten,
             Skipped = skipped,
+            EnvironmentLayers = layers,
             PasswordWritten = password is not null && rewritten.Count > 0
         };
+    }
+
+    /// <summary>
+    /// The environment names the service runs under - <c>ASPNETCORE_ENVIRONMENT</c> and
+    /// <c>DOTNET_ENVIRONMENT</c> from its map entry, with the site's tokens resolved (the
+    /// generated topology carries <c>${epcfg:state_code}</c>). A value that still holds an
+    /// unresolved token names no file, so it is skipped here; registration refuses it later.
+    /// </summary>
+    private IEnumerable<string> EnvironmentNames(ServiceMapEntry service)
+    {
+        var tokens = _siteTokens?.Tokens;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var key in (string[])["ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"])
+        {
+            if (!service.Environment.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var value = raw;
+            if (tokens is not null)
+            {
+                foreach (var (token, replacement) in tokens)
+                {
+                    value = value.Replace("${" + token + "}", replacement, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            if (value.Contains("${", StringComparison.Ordinal) || value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || value.Equals("json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (seen.Add(value))
+            {
+                yield return value;
+            }
+        }
     }
 
     private static bool RunsFromServicesDirectory(ServiceMapEntry service)
@@ -103,12 +177,13 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
                || args.Contains(marker, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<int> RewriteOneAsync(
+    private static async Task<(int Count, JsonObject Document)> RewriteOneAsync(
         string path,
         string serviceName,
         JsonObject? overlay,
         Dictionary<string, Dictionary<string, string>>? siblingSections,
         string? password,
+        JsonObject? pinFrom,
         CancellationToken ct)
     {
         JsonObject target;
@@ -156,15 +231,30 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
             }
         }
 
+        // 2b. An environment layer binds where the base binds (PinnedToBase).
+        if (pinFrom is not null)
+        {
+            foreach (var key in PinnedToBase)
+            {
+                if (target.ContainsKey(key) && pinFrom[key] is JsonNode pinned)
+                {
+                    target[key] = pinned.DeepClone();
+                    count++;
+                }
+            }
+        }
+
         // 3. The application database password, onto every connection string. Appended, never
         //    logged: the value came from the secret store and goes into a file the service
-        //    account alone can read.
+        //    account alone can read. Only onto a value that IS a connection string: a state
+        //    overlay's REPLACE_VIA_ENV placeholder or a bare database name (MH's DBName) is not one.
         if (password is not null && target["ConnectionStrings"] is JsonObject conns)
         {
             foreach (var key in conns.Select(kv => kv.Key).ToList())
             {
                 if (!key.StartsWith("//", StringComparison.Ordinal)
-                    && conns[key] is JsonValue v && v.TryGetValue<string>(out var cs))
+                    && conns[key] is JsonValue v && v.TryGetValue<string>(out var cs)
+                    && cs.Contains('=', StringComparison.Ordinal))
                 {
                     conns[key] = WithPassword(cs, password);
                     count++;
@@ -189,7 +279,7 @@ public sealed class PayloadConfigRewriter : IPayloadConfigRewriter
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
         }
 
-        return count;
+        return (count, target);
     }
 
     /// <summary>Strips the connection string's existing Pwd/Password and appends the node's.</summary>

@@ -209,7 +209,7 @@ Redaction is not rotation — rotation is the owner's (TD-123).
 
 ```bash
 # in l2r2-platform-build
-python3 build/stage-l2r2-medium.py --version 3.4.0 --out artifacts/l2r2-stage \
+python3 build/stage-l2r2-medium.py --version 3.4.0 --state <ST> --out artifacts/l2r2-stage \
     --runtime /path/to/dotnet --mysql /path/to/mysql-8.4 --garnet /path/to/garnet \
     --pfx /secure/release.pfx                        # dry run: prints the plan, writes nothing
 python3 build/stage-l2r2-medium.py … --apply         # does it
@@ -230,6 +230,41 @@ epacs-media build --spec <rendered spec> --out artifacts/medium/l2r2-3.4.0 --gro
 (development only; a node refuses it) · **3** refused — a payload carries a secret · **99**
 unexpected. A development medium: `--unsigned` instead of `--pfx`. A deliberate allow for a
 key the gate flags wrongly: `--allow <key>` (recorded in the build output; use sparingly).
+
+### 4.3a One medium per state (13 Dec 2026)
+
+One codebase serves 21 states: a state build is `r2-dev-stable` code plus that state's
+`appsettings.<ST>.json` from `r2-dev-<st>`, selected at run time by `ASPNETCORE_ENVIRONMENT=<ST>`
+(every application entry in the generated service map carries `${epcfg:state_code}`). So:
+
+```bash
+python3 build/stage-l2r2-medium.py --plan-all-states                      # read-only: every state's roster and overlays
+python3 build/stage-l2r2-medium.py --version 3.4.0 --state GJ --out artifacts/l2r2-stage-gj \
+    --publish-cache artifacts/l2r2-publish … --apply                       # or L2R2_STATE=GJ
+```
+
+* **Roster.** The state's own (`ops/state-config/<ST>.json`): `l3_figtransport` is on RJ's medium
+  only, as Jenkins deploys it. `--all-services` keeps every discovered service.
+* **Overlays.** Read with `git show origin/r2-dev-<st>:<path>` (the working trees are never
+  switched) and laid beside each published service as `appsettings.<ST>.json`, before redaction.
+  A listed file that is not beside the published project (a test project's copy) is reported, not shipped.
+* **Topology.** `config/` gets the map, `appsettings.Applications.json` and `sibling-urls.json` for
+  that roster, rendered by `build/generate-topology.py`'s own functions.
+* **Stamp.** `config/medium-state.json` records the state, overlay ref and commit, each repo's branch
+  and commit, and the baseline's SHA-256. **The installer refuses a site pack whose `state_code` is not
+  the medium's state** (exit 5, before anything is touched): ASP.NET never fails on a missing
+  `appsettings.<ST>.json`, so a GJ society on an AP medium would otherwise run on base settings silently.
+  A medium without the stamp (no `--state`) installs as before, and the run says it is state-neutral.
+* **The state layer is rewritten on the node.** `appsettings.<ST>.json` is read after
+  `appsettings.json` and its keys win, and the overlays carry exactly the keys the node must own: AP
+  rebinds 23 services to 7xxx/2xxx ports and points 738 APIKeys at state servers, and MH carries
+  ConnectionStrings and a data-centre Redis. `PayloadConfigRewriter` applies the site overlay, the
+  sibling URLs and the credential to that layer too, and pins `Urls`/`HostingPort` to the base file's
+  (the ports the service map and siblings use). State policy and identity in the layer are kept.
+* **Publish once.** With `--publish-cache`, publishes are keyed by each repo's commit and reused
+  across states: the code is the same for every state, which is the doctrine.
+* **Provenance.** A repo not on a clean `r2-dev-stable` is a warning; `--require-stable` (or
+  `L2R2_REQUIRE_STABLE=1`) makes it a refusal.
 
 ### 4.4 Verify what you built, with the installer's own verifier
 

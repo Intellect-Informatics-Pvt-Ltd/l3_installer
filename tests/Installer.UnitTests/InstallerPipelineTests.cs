@@ -564,4 +564,80 @@ public sealed class InstallerPipelineTests : IDisposable
         result.Message.Should().Contain("'db'").And.Contain("altered or truncated");
         _dataRootInit.Verify(d => d.InitializeAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    // ── One codebase, many states: the medium's state against the society's (13 Dec 2026) ───────
+
+    [Fact]
+    public async Task A_medium_staged_for_another_state_is_refused_before_anything_is_touched()
+    {
+        _manifest = MediumFixture.Write(MediaDir, mediumState: "GJ");
+        GivenVerificationSucceeds();
+        GivenTopology(3);
+
+        var result = await Build().RunAsync(new PipelineRequest { Mode = InstallerMode.Install, SiteConfig = Site, DryRun = true });
+
+        result.Outcome.Should().Be(PipelineOutcome.Refused);
+        result.ReachedPhase.Should().Be(InstallerPhase.Verify);
+        result.Message.Should().Contain("staged for state GJ").And.Contain($"state {Site.StateCode}").And.Contain("--state " + Site.StateCode);
+        _serviceMap.Verify(m => m.LoadAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _dataRootInit.Verify(d => d.InitializeAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_medium_staged_for_the_sites_state_installs_and_says_so()
+    {
+        _manifest = MediumFixture.Write(MediaDir, mediumState: Site.StateCode);
+        GivenVerificationSucceeds();
+        GivenConfigGenerates();
+        GivenDatabaseCanBootstrap();
+        GivenDatabaseExecutes();
+        GivenTopology(3);
+
+        var result = await Build().RunAsync(new PipelineRequest { Mode = InstallerMode.Install, SiteConfig = Site, DryRun = true });
+
+        result.Outcome.Should().Be(PipelineOutcome.Success);
+        result.Steps.Should().Contain(s => s.Contains($"Medium staged for state {Site.StateCode}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_state_neutral_medium_installs_as_before_and_says_it_carries_no_stamp()
+    {
+        GivenVerificationSucceeds();
+        GivenConfigGenerates();
+        GivenDatabaseCanBootstrap();
+        GivenDatabaseExecutes();
+        GivenTopology(3);
+
+        var result = await Build().RunAsync(new PipelineRequest { Mode = InstallerMode.Install, SiteConfig = Site, DryRun = true });
+
+        result.Outcome.Should().Be(PipelineOutcome.Success);
+        result.Steps.Should().Contain(s => s.Contains("no state stamp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Upgrade_binds_the_site_first_so_the_new_releases_state_layer_is_rewritten()
+    {
+        Directory.CreateDirectory(Path.Combine(_dataRoot, "bin", "current"));  // an installed node: upgrade needs one
+        var stateSeenByUpgrade = "";
+        _upgrade.Setup(u => u.UpgradeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Action<string, int>?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => stateSeenByUpgrade = _siteTokens.Tokens.GetValueOrDefault("epcfg:state_code", ""))
+                .ReturnsAsync(new UpgradeResult { Success = true, PreviousVersion = "3.2.0", NewVersion = "3.2.1", PreUpgradeBackupId = "B" });
+
+        var result = await Build().RunAsync(new PipelineRequest { Mode = InstallerMode.Upgrade, SiteConfig = Site, DryRun = false });
+
+        result.Outcome.Should().Be(PipelineOutcome.Success);
+        stateSeenByUpgrade.Should().Be(Site.StateCode);
+    }
+
+    [Fact]
+    public async Task Upgrade_without_any_site_pack_says_the_state_layer_is_not_rewritten()
+    {
+        Directory.CreateDirectory(Path.Combine(_dataRoot, "bin", "current"));  // an installed node: upgrade needs one
+        _upgrade.Setup(u => u.UpgradeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Action<string, int>?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new UpgradeResult { Success = true, PreviousVersion = "3.2.0", NewVersion = "3.2.1", PreUpgradeBackupId = "B" });
+
+        var result = await Build().RunAsync(new PipelineRequest { Mode = InstallerMode.Upgrade, SiteConfig = null, DryRun = false });
+
+        result.Steps.Should().Contain(s => s.Contains("state layer", StringComparison.Ordinal) && s.Contains("not rewritten", StringComparison.Ordinal));
+    }
 }

@@ -5,7 +5,9 @@ namespace Installer.Actions.Install;
 /// <summary>
 /// Writes the node's facts INTO each deployed service's own <c>appsettings.json</c>: the site
 /// overlay (database, cache, log path, identity), the sibling-URL rewrites, and the application
-/// database password.
+/// database password - and into the environment layer the service runs under
+/// (<c>appsettings.&lt;ST&gt;.json</c> on a state medium), which ASP.NET reads last and which
+/// would otherwise put the state's own hosts and ports back over every one of them.
 ///
 /// WHY THE FILE, AND NOT THE ENVIRONMENT. The estate's ADR-0002 (configuration resolution,
 /// 2026-09-06) gave modules an <c>ErpConfig</c> root that reads the environment after the file —
@@ -45,6 +47,13 @@ public sealed record PayloadConfigResult
 
     /// <summary>Map entries with no appsettings.json under services/, left alone (infrastructure, agents).</summary>
     public required IReadOnlyList<string> Skipped { get; init; }
+
+    /// <summary>
+    /// The environment layers (<c>services/&lt;name&gt;/appsettings.&lt;ENV&gt;.json</c>, ENV from the
+    /// service's ASPNETCORE_ENVIRONMENT) that received the node's facts too - on a state medium,
+    /// the state overlay of every service that has one.
+    /// </summary>
+    public IReadOnlyList<string> EnvironmentLayers { get; init; } = [];
 
     public bool PasswordWritten { get; init; }
 }

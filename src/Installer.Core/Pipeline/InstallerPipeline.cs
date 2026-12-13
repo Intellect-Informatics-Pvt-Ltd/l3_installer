@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Installer.Actions.Database;
 using Installer.Actions.Health;
 using Installer.Actions.Install;
@@ -65,6 +66,7 @@ public sealed class InstallerPipeline : IInstallerPipeline
     private readonly IOptions<InstallerOptions> _options;
     private readonly IOptions<ComponentsOptions> _components;
     private readonly ILogger<InstallerPipeline> _logger;
+    private readonly ISiteConfigLoader? _siteConfigLoader;
 
     /// <summary>
     /// Created per run, once the mode and target version are known, and only then. Null until
@@ -101,8 +103,10 @@ public sealed class InstallerPipeline : IInstallerPipeline
         IPolicyPackApplier packs,
         IOptions<InstallerOptions> options,
         IOptions<ComponentsOptions> components,
-        ILogger<InstallerPipeline> logger)
+        ILogger<InstallerPipeline> logger,
+        ISiteConfigLoader? siteConfigLoader = null)
     {
+        _siteConfigLoader = siteConfigLoader;
         _stateMachineFactory = stateMachineFactory;
         _modeDetector = modeDetector;
         _lock = installerLock;
@@ -309,6 +313,39 @@ public sealed class InstallerPipeline : IInstallerPipeline
         var media = await VerifiedMedia.OpenAsync(manifest, mediaDir, Path.Combine(opts.ResolvedTempRoot, "verified-media"), ct);
         steps.Add($"Control payloads present and re-hashed: {string.Join(", ", media.Present.Order(StringComparer.Ordinal))}.");
 
+        // Which state the medium was staged for, against which state this society is in. Read
+        // from the verified config payload, before anything is written (MediumStateStamp).
+        var stampPath = media.TryResolve(VerifiedMedia.ConfigPayload, MediumStateStamp.FileName);
+        if (stampPath is null)
+        {
+            steps.Add($"The medium carries no state stamp (a state-neutral medium): services run as '{request.SiteConfig.StateCode}' " +
+                      $"and read appsettings.{request.SiteConfig.StateCode}.json only where the medium happens to carry one.");
+        }
+        else
+        {
+            string mediumState;
+            try
+            {
+                mediumState = await MediumStateStamp.ReadStateAsync(stampPath, ct);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+            {
+                return PipelineResult.Failed(PipelineOutcome.Refused, mode, InstallerPhase.Verify,
+                    $"The medium's state stamp is unreadable ({ex.Message}). Nothing was installed.", steps);
+            }
+
+            if (!string.Equals(mediumState, request.SiteConfig.StateCode, StringComparison.Ordinal))
+            {
+                return PipelineResult.Failed(PipelineOutcome.Refused, mode, InstallerPhase.Verify,
+                    $"This medium was staged for state {mediumState}; the site pack is for PACS {request.SiteConfig.PacsId} in state " +
+                    $"{request.SiteConfig.StateCode}. Its services would start as '{request.SiteConfig.StateCode}', find no " +
+                    $"appsettings.{request.SiteConfig.StateCode}.json and run on base settings without a word. Nothing was installed. " +
+                    $"Use a medium staged with build/stage-l2r2-medium.py --state {request.SiteConfig.StateCode}.", steps);
+            }
+
+            steps.Add($"Medium staged for state {mediumState}: matches the site pack's state_code.");
+        }
+
         // The version is now trustworthy, so the run can start checkpointing.
         _stateMachine = _stateMachineFactory.Create(
             mode, manifest.Manifest.StackVersion, _modeDetector.GetInstalledVersion());
@@ -444,6 +481,7 @@ public sealed class InstallerPipeline : IInstallerPipeline
             services,
             ct);
         steps.Add($"Rewrote {rewrite.Rewritten.Count} service configuration(s) for this node" +
+                  (rewrite.EnvironmentLayers.Count > 0 ? $", and {rewrite.EnvironmentLayers.Count} state layer(s) (appsettings.{request.SiteConfig.StateCode}.json)" : "") +
                   (rewrite.PasswordWritten ? " with the database credential." : "."));
 
         // The least-privilege boundary, before a service exists to be inside it: the accounts the
@@ -510,6 +548,25 @@ public sealed class InstallerPipeline : IInstallerPipeline
                       "mandatory pre-upgrade backup, stage the new release beside the old, stop services, migrate, " +
                       "commit the switch, and restart. Re-run with --apply.");
             return PipelineResult.Success(mode, InstallerPhase.Upgrade, steps, "Dry run complete. Nothing was changed.");
+        }
+
+        // The new release's state layer (appsettings.<ST>.json) is rewritten only when the site's
+        // tokens are bound - the rewriter resolves ASPNETCORE_ENVIRONMENT=${epcfg:state_code}
+        // through them. From --config, else from the copy the install kept.
+        var site = request.SiteConfig;
+        if (site is null && _siteConfigLoader is not null && File.Exists(InstalledSitePackPath(opts)))
+        {
+            site = await _siteConfigLoader.LoadAsync(InstalledSitePackPath(opts), allowUnsigned: false, ct);
+        }
+
+        if (site is not null)
+        {
+            _siteTokens.Bind(site);
+        }
+        else
+        {
+            steps.Add("No site pack (--config, or the installed copy) was found: the new release's state layer " +
+                      "(appsettings.<state>.json) cannot be located and is not rewritten for this node.");
         }
 
         var result = await _upgrade.UpgradeAsync(manifestPath, mediaDir,
