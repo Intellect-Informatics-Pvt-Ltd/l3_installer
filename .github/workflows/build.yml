@@ -11,6 +11,10 @@ on:
   push:
     branches:
       - master
+      # 13 Dec 2026: r2-dev-stable is this repository's mainline and default branch, as it is every
+      # other module's. A push to it publishes exactly as a push to master did (each package at the
+      # feed's latest + 1 patch); master stays listed so nothing that still pushes there changes.
+      - r2-dev-stable
 
   workflow_dispatch:
     inputs:
@@ -129,7 +133,7 @@ jobs:
             # published a package on every dev push. This is behaviour-
             # preserving today and makes that widening safe to do.
             case "$GITHUB_REF" in
-              refs/heads/master|refs/heads/main|refs/tags/v*)
+              refs/heads/r2-dev-stable|refs/heads/master|refs/heads/main|refs/tags/v*)
                 export PUSH_PACKAGES="true"
                 ;;
               *)
