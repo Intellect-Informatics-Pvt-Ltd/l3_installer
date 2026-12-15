@@ -62,6 +62,7 @@ services:
       - "${DataRoot}/packs/inbound"
     environment:
       ASPNETCORE_ENVIRONMENT: "${epcfg:state_code}"
+      Installer__DataRoot: "${DataRoot}"
 
   - name: "ePACSInstallerAgent"
     display_name: "ePACS Installer Agent"

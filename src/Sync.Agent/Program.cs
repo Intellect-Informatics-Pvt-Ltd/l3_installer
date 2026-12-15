@@ -1,4 +1,5 @@
 using Installer.Core.DependencyInjection;
+using Installer.Core.Packs;
 using SharedKernel.Hosting;
 using Sync.Agent;
 
@@ -8,6 +9,15 @@ using Sync.Agent;
 // MySQL access, secret store, fingerprinter and options the installer used to build the node.
 // The Kafka->NLDR stream (Sync.Agent/Frozen/) is not registered: Packs:Mode=stream exits 4.
 var builder = Host.CreateApplicationBuilder(args);
+
+// The service map names the data root; the installer left its own settings there (OfflineNodeSetup).
+// Environment variables are added again after the file, so they still win over it.
+if (builder.Configuration["Installer:DataRoot"] is { Length: > 0 } dataRoot)
+{
+    builder.Configuration
+        .AddJsonFile(OfflineNodeSetup.PathFor(dataRoot), optional: true, reloadOnChange: false)
+        .AddEnvironmentVariables();
+}
 
 builder.Services.AddInstaller(builder.Configuration);
 

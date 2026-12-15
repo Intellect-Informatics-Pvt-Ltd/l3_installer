@@ -108,6 +108,13 @@ public static class InstallerServiceCollectionExtensions
             .Bind(configuration.GetSection(PacksOptions.SectionName))
             .Validate(o => o.Mode is "packs" or "stream", "Packs:Mode must be 'packs' or 'stream'")
             .ValidateOnStart();
+
+        // The offline-node safeguards (15 Dec 2026). Every switch defaults to off, and off is the behaviour before them.
+        services.AddOptions<OfflineNodeOptions>()
+            .Bind(configuration.GetSection(OfflineNodeOptions.SectionName))
+            .Validate(o => o.IdBlockWarnPercent is > 0 and < 100 && o.IdBlockStopPercent > o.IdBlockWarnPercent && o.IdBlockStopPercent < 100,
+                "OfflineNode:IdBlockWarnPercent must be below IdBlockStopPercent, and both between 1 and 99")
+            .ValidateOnStart();
     }
 
     private static void AddVerification(IServiceCollection services)
@@ -153,6 +160,10 @@ public static class InstallerServiceCollectionExtensions
         services.AddSingleton<IHealthAggregator, HealthAggregator>();
         // Sync v0 (ADR-0011): ledger packs out, policy packs in. The Kafka->NLDR stream is frozen.
         services.AddSingleton<IMySqlAccess, MySqlAccess>();
+        services.AddSingleton<IIdBlockEngine, IdBlockEngine>();
+        services.AddSingleton<IPackEvidence, PackEvidence>();
+        services.AddSingleton<IMasterTableGrants, MasterTableGrants>();
+        services.AddSingleton<IOfflineNodeSetup, OfflineNodeSetup>();
         services.AddSingleton<ILedgerPackExporter, LedgerPackExporter>();
         services.AddSingleton<IPolicyPackApplier, PolicyPackApplier>();
         // The verifier for inbound packs: the same CMS verifier as the medium, with no signing key.

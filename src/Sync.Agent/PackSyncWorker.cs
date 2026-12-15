@@ -32,6 +32,8 @@ public sealed partial class PackSyncWorker : BackgroundService
     private readonly IOptions<PacksOptions> _packs;
     private readonly IOptions<InstallerOptions> _installer;
     private readonly ILogger<PackSyncWorker> _logger;
+    private readonly IIdBlockEngine? _blocks;
+    private readonly IMasterTableGrants? _grants;
 
     public PackSyncWorker(
         ILedgerPackExporter exporter,
@@ -41,8 +43,12 @@ public sealed partial class PackSyncWorker : BackgroundService
         IHostApplicationLifetime lifetime,
         IOptions<PacksOptions> packs,
         IOptions<InstallerOptions> installer,
-        ILogger<PackSyncWorker> logger)
+        ILogger<PackSyncWorker> logger,
+        IIdBlockEngine? blocks = null,
+        IMasterTableGrants? grants = null)
     {
+        _blocks = blocks;
+        _grants = grants;
         _exporter = exporter;
         _applier = applier;
         _siteLoader = siteLoader;
@@ -101,6 +107,10 @@ public sealed partial class PackSyncWorker : BackgroundService
                 {
                     LogApplyFailed(_logger, ex);
                 }
+
+                // After the sweep, so a block that has just arrived is used at once; and on every
+                // sweep, because a restored database comes back with old counters (D-OFF-1).
+                await GuardAsync(site, stoppingToken);
             }
 
             if (now - lastExport >= TimeSpan.FromMinutes(o.ExportIntervalMinutes))
@@ -113,6 +123,10 @@ public sealed partial class PackSyncWorker : BackgroundService
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     LogExportFailed(_logger, ex);
+
+                    // "Will retry next tick" has to be true: leaving lastExport at now waited the
+                    // whole export interval, a day by default, for one busy quarter of an hour.
+                    lastExport = now - TimeSpan.FromMinutes(Math.Max(0, o.ExportIntervalMinutes - o.ApplyIntervalMinutes));
                 }
             }
 
@@ -126,6 +140,34 @@ public sealed partial class PackSyncWorker : BackgroundService
             }
         }
     }
+
+    /// <summary>Counters inside their blocks, masters read-only. Both do nothing with their switch off; neither ever stops the agent.</summary>
+    private async Task GuardAsync(SiteConfigPack site, CancellationToken ct)
+    {
+        try
+        {
+            if (_blocks is not null)
+            {
+                await _blocks.EnsureAsync(site, ct);
+            }
+
+            if (_grants is not null && !_grantsApplied)
+            {
+                await _grants.ApplyAsync(ct);
+                _grantsApplied = true;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogGuardFailed(_logger, ex);
+        }
+    }
+
+    /// <summary>Once per start: an upgrade or a restore restarts the agent, and those are what change tables and grants.</summary>
+    private bool _grantsApplied;
+
+    [LoggerMessage(EventId = 5106, Level = LogLevel.Error, Message = "The id blocks or the master-table grants could not be checked; trying again at the next sweep.")]
+    private static partial void LogGuardFailed(ILogger logger, Exception ex);
 
     [LoggerMessage(EventId = 5100, Level = LogLevel.Critical,
         Message = "Packs:Mode is '{Mode}'. The Kafka->NLDR stream was FROZEN by ADR-0011 (2026-09-13): no counterparty exists in the estate. Set Packs:Mode=packs. Exiting 4.")]
@@ -146,6 +188,6 @@ public sealed partial class PackSyncWorker : BackgroundService
     [LoggerMessage(EventId = 5104, Level = LogLevel.Error, Message = "Inbound sweep failed; will retry next tick.")]
     private static partial void LogApplyFailed(ILogger logger, Exception ex);
 
-    [LoggerMessage(EventId = 5105, Level = LogLevel.Error, Message = "Ledger pack export failed; will retry next tick. The ledger was not advanced.")]
+    [LoggerMessage(EventId = 5105, Level = LogLevel.Error, Message = "Ledger pack export failed; will retry at the next sweep. The ledger was not advanced.")]
     private static partial void LogExportFailed(ILogger logger, Exception ex);
 }

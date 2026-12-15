@@ -60,6 +60,37 @@ public sealed record PackManifest
     /// <summary>One entry per data file: table, file, row count, plaintext hash, and the hash of the file as it sits in the pack.</summary>
     public required IReadOnlyList<PackTable> Tables { get; init; }
 
+    // ---- r2-stable-offline (15 Dec 2026). Written only when the matching OfflineNode switch is on;
+    // absent otherwise, so a manifest cut with the switches off is the manifest of before.
+
+    /// <summary>Which of the society's offline periods this pack belongs to (the state's register counts them).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Episode { get; init; }
+
+    /// <summary>State → node: the id ranges the state reserved for this node's new rows (D-OFF-1).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<IdBlock>? IdBlocks { get; init; }
+
+    /// <summary>Node → state: tables that need a further block, with how much of the last one is used.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<IdBlockRequest>? IdBlockRequests { get; init; }
+
+    /// <summary>Society tables that hold no row of this society. Named, so the receiver can tell "emptied" from "not sent" (G56).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? EmptyTables { get; init; }
+
+    /// <summary>Tables the classification names that this database does not have.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AbsentTables { get; init; }
+
+    /// <summary>SHA-256 of the classification file the pack was cut with; a different one means a different set of tables.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClassificationSha256 { get; init; }
+
+    /// <summary>The files under <c>checks/</c>: control totals, invariants. Hashed and encrypted exactly as the data files are.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PackAttachment>? Attachments { get; init; }
+
     public const string Genesis = "0000000000000000000000000000000000000000000000000000000000000000";
 }
 
@@ -71,6 +102,31 @@ public sealed record PackTable
     public required string Sha256 { get; init; }
     public string? EncryptedSha256 { get; init; }
     public required long SizeBytes { get; init; }
+}
+
+/// <summary>One reserved range of ids for one table. Field names are the carve-out's (ops/lib/cmd_carveout.py).</summary>
+public sealed record IdBlock
+{
+    public required string Table { get; init; }
+    public required string Column { get; init; }
+    public required long Lo { get; init; }
+    public required long Hi { get; init; }
+}
+
+public sealed record IdBlockRequest
+{
+    public required string Table { get; init; }
+    public required int UsedPercent { get; init; }
+    public required long NextId { get; init; }
+    public required long Hi { get; init; }
+}
+
+public sealed record PackAttachment
+{
+    public required string Name { get; init; }
+    public required string File { get; init; }
+    public required string Sha256 { get; init; }
+    public string? EncryptedSha256 { get; init; }
 }
 
 /// <summary>The data files are AES-256-GCM under a per-pack key, wrapped RSA-OAEP to the receiver's public key.</summary>

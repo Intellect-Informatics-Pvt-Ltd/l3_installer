@@ -34,7 +34,7 @@ public sealed class SchemaFingerprintLiveTests
     private static async Task<SchemaFingerprint> CaptureAsync()
     {
         await Fixture.Value;
-        return await Fingerprinter.CaptureAsync(ConnectionString!, "epacs");
+        return await Fingerprinter.CaptureAsync(ConnectionString!, new MySqlConnector.MySqlConnectionStringBuilder(ConnectionString!).Database);
     }
 
     // The shared shape the assertions below read. It used to exist only in the database these

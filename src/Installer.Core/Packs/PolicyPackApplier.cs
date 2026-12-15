@@ -46,6 +46,7 @@ public sealed class PolicyPackApplier : IPolicyPackApplier
     private readonly IOptions<InstallerOptions> _installer;
     private readonly IOptions<ServicesOptions> _services;
     private readonly ILogger<PolicyPackApplier> _logger;
+    private readonly IIdBlockEngine? _blocks;
 
     public PolicyPackApplier(
         IMySqlAccess mysql,
@@ -54,8 +55,10 @@ public sealed class PolicyPackApplier : IPolicyPackApplier
         IOptions<PacksOptions> packs,
         IOptions<InstallerOptions> installer,
         IOptions<ServicesOptions> services,
-        ILogger<PolicyPackApplier> logger)
+        ILogger<PolicyPackApplier> logger,
+        IIdBlockEngine? blocks = null)
     {
+        _blocks = blocks;
         _mysql = mysql;
         _fingerprinter = fingerprinter;
         _verifier = verifier;
@@ -113,6 +116,13 @@ public sealed class PolicyPackApplier : IPolicyPackApplier
             throw new PackException(PackRefusal.Scope, $"{packDirectory}: expected a {expectedType} pack, found {manifest.PackType}.");
         }
 
+        // The id blocks before the rows: a table that was out of ids accepts rows again only once its
+        // next block is in place. With the switch off a pack that carries blocks is refused here.
+        if (_blocks is not null)
+        {
+            await _blocks.ImposeAsync(site, manifest, cancellationToken);
+        }
+
         var staging = Path.Combine(_installer.Value.ResolvedTempRoot, "packs", Path.GetFileName(packDirectory.TrimEnd('/', '\\')));
         var privateKey = string.IsNullOrWhiteSpace(o.RecipientPrivateKeyPath) || !File.Exists(o.RecipientPrivateKeyPath)
             ? null
@@ -126,6 +136,18 @@ public sealed class PolicyPackApplier : IPolicyPackApplier
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await _mysql.ApplySqlAsync(Path.Combine(dataDir, table.Table + ".sql"), cancellationToken);
+            }
+
+            if (expectedType == PackType.SiteData && _blocks is { Enabled: true })
+            {
+                // The rows that came were numbered by the state, below every block. A counter that
+                // moved means one was not, and the node would start on ids it does not own alone.
+                var touched = (await _blocks.EnsureAsync(site, cancellationToken)).FirstOrDefault(u => u.NextId != u.Lo);
+                if (touched is not null)
+                {
+                    throw new PackException(PackRefusal.IdBlocks,
+                        $"{packDirectory}: after loading, {touched.Table} would number its next row {touched.NextId}, not {touched.Lo}: the pack holds rows inside or above the block reserved for this node.");
+                }
             }
 
             // Counted, never assumed: for a society table, this society's rows; for a master,

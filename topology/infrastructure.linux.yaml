@@ -110,6 +110,9 @@ services:
       - "${DataRoot}/packs/inbound"
     environment:
       ASPNETCORE_ENVIRONMENT: "${epcfg:state_code}"
+      # Where the installer left node.json. Without it the agent looked under the Windows default
+      # data root, found no site pack and stopped with exit 4 on every Linux node.
+      Installer__DataRoot: "${DataRoot}"
 
   - name: "ePACSInstallerAgent"
     display_name: "ePACS Installer Agent"

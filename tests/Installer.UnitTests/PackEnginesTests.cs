@@ -341,6 +341,10 @@ public sealed class PackEnginesTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public Task<IReadOnlyList<string?[]>> QueryAsync(string sql, CancellationToken ct) => throw new NotSupportedException("no switch is on here: " + sql);
+        public Task ExecuteAsync(string sql, CancellationToken ct) => throw new NotSupportedException("no switch is on here: " + sql);
+        public Task<string> RunScriptAsync(string sqlFile, string preamble, CancellationToken ct) => throw new NotSupportedException("no switch is on here: " + sqlFile);
+
         public Task ApplySqlAsync(string sqlFile, CancellationToken ct)
         {
             var sql = File.ReadAllText(sqlFile);

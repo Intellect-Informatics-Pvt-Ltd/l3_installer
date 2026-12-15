@@ -67,6 +67,7 @@ public sealed class InstallerPipeline : IInstallerPipeline
     private readonly IOptions<ComponentsOptions> _components;
     private readonly ILogger<InstallerPipeline> _logger;
     private readonly ISiteConfigLoader? _siteConfigLoader;
+    private readonly IOfflineNodeSetup? _offlineNode;
 
     /// <summary>
     /// Created per run, once the mode and target version are known, and only then. Null until
@@ -104,8 +105,10 @@ public sealed class InstallerPipeline : IInstallerPipeline
         IOptions<InstallerOptions> options,
         IOptions<ComponentsOptions> components,
         ILogger<InstallerPipeline> logger,
-        ISiteConfigLoader? siteConfigLoader = null)
+        ISiteConfigLoader? siteConfigLoader = null,
+        IOfflineNodeSetup? offlineNode = null)
     {
+        _offlineNode = offlineNode;
         _siteConfigLoader = siteConfigLoader;
         _stateMachineFactory = stateMachineFactory;
         _modeDetector = modeDetector;
@@ -458,6 +461,11 @@ public sealed class InstallerPipeline : IInstallerPipeline
             File.Copy(classificationOnMedium, classificationTarget, overwrite: true);
         }
 
+        if (_offlineNode is not null)
+        {
+            steps.AddRange(await _offlineNode.PrepareAsync(media, ct));
+        }
+
         if (request.SiteDataPath is not null)
         {
             await _stateMachine.TransitionAsync(InstallerPhase.Migrate, "site-data", cancellationToken: ct);
@@ -468,6 +476,11 @@ public sealed class InstallerPipeline : IInstallerPipeline
         else
         {
             steps.Add("No site data pack (--site-data) was given: the node has the schema and NO society - no chart of accounts, parameters, menus or users. Load one with a later --mode repair is not possible; re-run the install with --site-data, or apply it as the first policy pack.");
+        }
+
+        if (_offlineNode is not null)
+        {
+            steps.AddRange(await _offlineNode.FinishAsync(ct));
         }
 
         // The node's facts go INTO each service's own appsettings.json - after the database

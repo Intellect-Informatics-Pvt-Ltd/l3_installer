@@ -134,8 +134,8 @@ dotnet test    ePACS.Installer.sln -c Release --no-build \
     --logger "trx;LogFileName=installer.trx" --results-directory artifacts/test-results
 ```
 
-Expected on a machine without MySQL: `Passed! - Failed: 0, Passed: 432, Skipped: 13, Total: 445`.
-The 13 are named in the evidence pack with the reason each skipped. With a MySQL reachable:
+Expected on a machine without MySQL: `Passed! - Failed: 0, Passed: 460, Skipped: 19, Total: 479`.
+The 19 are named in the evidence pack with the reason each skipped. With a MySQL reachable:
 
 ```bash
 export EPACS_TEST_MYSQL='Server=127.0.0.1;Port=3306;Database=epacs_test;Uid=root;Pwd=…'
@@ -146,6 +146,12 @@ dotnet test ePACS.Installer.sln -c Release --no-build
 → the 10 schema-fingerprint tests and the pack round trip run for real (on Linux, 0 skips; on
 macOS the 2 `/etc/os-release` tests still skip). The database named must be one you can create
 and drop tables in; the tests create `pk_live_*` tables and drop them.
+
+The offline-node round trip (`OfflineNodeLiveTests`) also needs `EPACS_TEST_META` (a checkout of
+`l2r2-platform-build` at `r2-stable-offline`) and `EPACS_TEST_SITEDATA` (an unsigned `.epdata` cut by
+`ops/l2r2 db carve-out` with `L2R2_OFFLINE_NODES` on). It loads the real baseline into
+`epacs_offline_live` and drops it. `EPACS_TEST_PACK_OUT=<dir>` keeps the ledger pack for
+`db/offline/bench_ingest.py`.
 
 Render the evidence pack from any TRX:
 
@@ -746,8 +752,16 @@ set here.
 | | `SigningPfxPath`, `SigningPfxPasswordEnv` | null, `EPACS_SITE_PFX_PASSWORD` | the site certificate that signs outbound packs |
 | | `RecipientPublicKeyPath` | null | encrypt outbound packs to the state |
 | | `InboundSignerThumbprint`, `RequireSignedInbound` | null, true | the state signer the node pins |
-| | `ExportIntervalMinutes`, `ApplyIntervalMinutes` | 1440, 15 | |
+| | `ExportIntervalMinutes`, `ApplyIntervalMinutes` | 1440, 15 | a failed export is tried again after `ApplyIntervalMinutes` |
+| `OfflineNode` | `IdBlocks` | **false** | the node numbers new rows only inside the id blocks the state reserved (D-OFF-1); needs a site data pack cut with `L2R2_OFFLINE_NODES` on at the state |
+| | `PackEvidence` | **false** | every ledger pack names all society tables, carries control totals and accounting invariants, and is cut again if the books move during the cut |
+| | `MastersReadOnly` | **false** | the ERP account cannot write the state-owned masters in `config/node-readonly-masters.json` |
+| | `PackEvidenceAttempts`, `IdBlockWarnPercent`, `IdBlockStopPercent` | 3, 80, 95 | read only when their switch is on |
 | `Monitoring` | poll / disk / drift / cert / clock intervals | 60 s / 900 s / 3600 s / 6 h / 30 min | overridable from the `.epcfg` |
+
+**The sync agent's settings.** The installer writes `<DataRoot>/config/node.json` with the settings it ran
+with, and the service map gives the agent `Installer__DataRoot` so it finds them. To change a switch on an
+installed node, edit `node.json` and restart `epacs-ePACSSync`. Environment variables still win.
 
 Secrets the installer generates (MySQL root and application passwords, `backup.kek`) live in
 the secret store under `<DataRoot>/keys/master.key` (0600, random per node). They are never on

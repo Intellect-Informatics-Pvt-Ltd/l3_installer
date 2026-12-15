@@ -20,6 +20,15 @@ public interface IMySqlAccess
     Task<string> WatermarkAsync(CancellationToken ct);
     Task DumpRowsAsync(string table, string? column, string? value, string outputFile, CancellationToken ct);
     Task ApplySqlAsync(string sqlFile, CancellationToken ct);
+
+    /// <summary>The first result set of <paramref name="sql"/>, every cell as text (NULL as null).</summary>
+    Task<IReadOnlyList<string?[]>> QueryAsync(string sql, CancellationToken ct);
+
+    /// <summary>One statement, or several separated by semicolons. Stops at the first error.</summary>
+    Task ExecuteAsync(string sql, CancellationToken ct);
+
+    /// <summary>Runs a SQL file through the mysql client in batch mode, with <c>SET</c> lines first, and returns what it printed.</summary>
+    Task<string> RunScriptAsync(string sqlFile, string preamble, CancellationToken ct);
 }
 
 public sealed class MySqlAccess : IMySqlAccess
@@ -140,6 +149,52 @@ public sealed class MySqlAccess : IMySqlAccess
         {
             throw new InvalidOperationException($"Applying {Path.GetFileName(sqlFile)} failed (exit {result.ExitCode}): {result.CombinedOutput.Trim()}");
         }
+    }
+
+    public async Task<IReadOnlyList<string?[]>> QueryAsync(string sql, CancellationToken ct)
+    {
+        await using var conn = new MySqlConnection(await ConnectionStringAsync(ct));
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var rows = new List<string?[]>();
+        while (await reader.ReadAsync(ct))
+        {
+            var row = new string?[reader.FieldCount];
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = await reader.IsDBNullAsync(i, ct) ? null : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture);
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    public async Task ExecuteAsync(string sql, CancellationToken ct)
+    {
+        await using var conn = new MySqlConnection(await ConnectionStringAsync(ct));
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.CommandTimeout = 0;
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<string> RunScriptAsync(string sqlFile, string preamble, CancellationToken ct)
+    {
+        var password = await _secrets.RetrieveAsync(RootPasswordSecretKey, ct);
+        var sql = preamble + "\n" + await File.ReadAllTextAsync(sqlFile, ct);
+        var env = password is null ? null : new Dictionary<string, string>(StringComparer.Ordinal) { ["MYSQL_PWD"] = password };
+        var result = await _runner.RunAsync(
+            Bin("mysql"),
+            $"--host=127.0.0.1 --port={_services.Value.MySql.Port.ToString(CultureInfo.InvariantCulture)} --user=root --batch --skip-column-names {DatabaseName}",
+            stdin: sql, secrets: password is null ? null : [password], environment: env, cancellationToken: ct);
+        return result.Succeeded
+            ? result.StandardOutput
+            : throw new InvalidOperationException($"{Path.GetFileName(sqlFile)} failed (exit {result.ExitCode}): {result.CombinedOutput.Trim()}");
     }
 
     private static string Escape(string identifier) => identifier.Replace("`", "``", StringComparison.Ordinal);

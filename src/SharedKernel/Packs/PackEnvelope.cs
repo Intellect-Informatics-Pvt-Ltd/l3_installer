@@ -17,7 +17,10 @@ public enum PackRefusal
     Replay,
     Scope,
     Schema,
-    Encryption
+    Encryption,
+
+    /// <summary>The id blocks are missing, unusable, or switched off on a node that was given some (D-OFF-1).</summary>
+    IdBlocks
 }
 
 public sealed class PackException : Exception
@@ -42,6 +45,9 @@ public static class PackEnvelope
     public const string SignatureFile = "manifest.sig";
     public const string DataDirectory = "data";
 
+    /// <summary>Evidence about the books (control totals, invariants), beside the data and under the same signature.</summary>
+    public const string ChecksDirectory = "checks";
+
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     /// <summary>
@@ -57,6 +63,7 @@ public static class PackEnvelope
         IReadOnlyDictionary<string, long> rowCounts,
         ICodeSigner? signer,
         string? recipientPublicKeyPem,
+        IReadOnlyList<string>? attachments = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
@@ -89,18 +96,18 @@ public static class PackEnvelope
 
             var plainHash = await HashAsync(plain, ct);
             var size = new FileInfo(plain).Length;
-            var file = table + ".sql";
-            string? encHash = null;
-            if (dek is not null)
-            {
-                var enc = plain + BackupCrypto.Suffix;
-                await BackupCrypto.EncryptFileAsync(plain, enc, dek, ct);
-                File.Delete(plain);
-                file += BackupCrypto.Suffix;
-                encHash = await HashAsync(enc, ct);
-            }
-
+            var (file, encHash) = await SealAsync(plain, dek, ct);
             tables.Add(new PackTable { Table = table, File = file, Rows = rows, Sha256 = plainHash, EncryptedSha256 = encHash, SizeBytes = size });
+        }
+
+        List<PackAttachment>? checks = null;
+        foreach (var name in attachments ?? [])
+        {
+            checks ??= [];
+            var plain = Path.Combine(directory, ChecksDirectory, name);
+            var plainHash = await HashAsync(plain, ct);
+            var (file, encHash) = await SealAsync(plain, dek, ct);
+            checks.Add(new PackAttachment { Name = name, File = file, Sha256 = plainHash, EncryptedSha256 = encHash });
         }
 
         if (dek is not null)
@@ -108,7 +115,7 @@ public static class PackEnvelope
             CryptographicOperations.ZeroMemory(dek);
         }
 
-        var final = manifest with { Tables = tables, Encryption = encryption };
+        var final = manifest with { Tables = tables, Encryption = encryption, Attachments = checks };
         var manifestPath = Path.Combine(directory, ManifestFile);
         await File.WriteAllBytesAsync(manifestPath, JsonSerializer.SerializeToUtf8Bytes(final, Json), ct);
 
@@ -118,6 +125,21 @@ public static class PackEnvelope
         }
 
         return final;
+    }
+
+    /// <summary>Encrypts one file in place when the pack has a key. Returns the name it sits under and the hash of the sealed bytes.</summary>
+    private static async Task<(string File, string? EncryptedHash)> SealAsync(string plain, byte[]? dek, CancellationToken ct)
+    {
+        var name = Path.GetFileName(plain);
+        if (dek is null)
+        {
+            return (name, null);
+        }
+
+        var sealedPath = plain + BackupCrypto.Suffix;
+        await BackupCrypto.EncryptFileAsync(plain, sealedPath, dek, ct);
+        File.Delete(plain);
+        return (name + BackupCrypto.Suffix, await HashAsync(sealedPath, ct));
     }
 
     /// <summary>SHA-256 of the manifest bytes as written — what the NEXT pack carries as <c>PrevPackHash</c>.</summary>
@@ -202,21 +224,22 @@ public static class PackEnvelope
             throw new PackException(PackRefusal.Schema, $"{directory}: the pack was cut against schema {manifest.SchemaFingerprint[..Math.Min(12, manifest.SchemaFingerprint.Length)]}…, this node runs {expectedSchemaFingerprint[..Math.Min(12, expectedSchemaFingerprint.Length)]}…. Upgrade first (ADR-0013).");
         }
 
-        // 5. Every data file, by the hash that can be checked without a key.
-        foreach (var table in manifest.Tables)
+        // 5. Every file, by the hash that can be checked without a key: the data, then the evidence.
+        var files = manifest.Tables.Select(t => (Directory: DataDirectory, t.File, Expected: t.EncryptedSha256 ?? t.Sha256))
+            .Concat((manifest.Attachments ?? []).Select(a => (Directory: ChecksDirectory, a.File, Expected: a.EncryptedSha256 ?? a.Sha256)));
+        foreach (var (folder, file, expected) in files)
         {
             ct.ThrowIfCancellationRequested();
-            var path = Path.Combine(directory, DataDirectory, table.File);
+            var path = Path.Combine(directory, folder, file);
             if (!File.Exists(path))
             {
-                throw new PackException(PackRefusal.Hash, $"{directory}: {table.File} is missing.");
+                throw new PackException(PackRefusal.Hash, $"{directory}: {file} is missing.");
             }
 
             var actual = await HashAsync(path, ct);
-            var expected = table.EncryptedSha256 ?? table.Sha256;
             if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
             {
-                throw new PackException(PackRefusal.Hash, $"{directory}: {table.File} does not hash to what the manifest recorded.");
+                throw new PackException(PackRefusal.Hash, $"{directory}: {file} does not hash to what the manifest recorded.");
             }
         }
 

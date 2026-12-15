@@ -100,8 +100,19 @@ public sealed partial class HealthEndpoint : IAsyncDisposable
         Message = "Health endpoint listening on http://127.0.0.1:{Port}/health/live and /health/ready.")]
     private static partial void LogListening(ILogger logger, int port);
 
+    private int _disposed;
+
+    /// <summary>
+    /// Once. The container holds this object twice (as itself and as the hosted service), so it is
+    /// disposed twice; the second time threw, and an agent that had chosen exit 4 aborted with 134.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         await _stop.CancelAsync();
         try
         {

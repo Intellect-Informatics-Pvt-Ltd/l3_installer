@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using Installer.Actions.Install;
 using Installer.Core.Schema;
 using Microsoft.Extensions.Logging;
@@ -37,6 +39,8 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
     private readonly IOptions<InstallerOptions> _installer;
     private readonly IOptions<ServicesOptions> _services;
     private readonly ILogger<LedgerPackExporter> _logger;
+    private readonly IIdBlockEngine? _blocks;
+    private readonly IPackEvidence? _evidence;
 
     public LedgerPackExporter(
         IMySqlAccess mysql,
@@ -44,8 +48,12 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
         IOptions<PacksOptions> packs,
         IOptions<InstallerOptions> installer,
         IOptions<ServicesOptions> services,
-        ILogger<LedgerPackExporter> logger)
+        ILogger<LedgerPackExporter> logger,
+        IIdBlockEngine? blocks = null,
+        IPackEvidence? evidence = null)
     {
+        _blocks = blocks;
+        _evidence = evidence;
         _mysql = mysql;
         _fingerprinter = fingerprinter;
         _packs = packs;
@@ -68,66 +76,189 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
         var seq = cursor.LastSeq + 1;
         var packId = $"{site.PacsId}-L-{seq.ToString("D6", CultureInfo.InvariantCulture)}";
         var directory = Path.Combine(Resolve(o.Root), "outbound", packId);
-        if (Directory.Exists(directory))
+        var evidence = _evidence is { Enabled: true } ? _evidence : null;
+
+        // Before anything is cut: a row numbered outside the node's blocks must never reach the state,
+        // where the same id belongs to another society (D-OFF-1).
+        IReadOnlyList<IdBlockUsage> usage = _blocks is { Enabled: true } ? await _blocks.EnsureAsync(site, cancellationToken) : [];
+        if (usage.FirstOrDefault(u => u.Overflow) is { } outside)
         {
-            // A previous attempt died between writing and recording. Cut it again from scratch:
-            // the snapshot is whole, so the re-cut supersedes anything half-written.
-            Directory.Delete(directory, recursive: true);
+            throw new PackException(PackRefusal.IdBlocks,
+                $"{outside.Table} has rows numbered up to {outside.NextId - 1}, past the end of its id block ({outside.Hi}). The pack is not written.");
         }
 
-        Directory.CreateDirectory(Path.Combine(directory, PackEnvelope.DataDirectory));
-
         var fingerprint = await _fingerprinter.CaptureAsync(await _mysql.ConnectionStringAsync(cancellationToken), _mysql.DatabaseName, cancellationToken);
-        var watermarkFrom = await _mysql.WatermarkAsync(cancellationToken);
-
-        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-        long skipped = 0;
-        foreach (var (table, column) in classification.Society.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        var absent = new List<string>();
+        var tables = new List<KeyValuePair<string, string>>();
+        foreach (var entry in classification.Society.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!fingerprint.Tables.ContainsKey(table.ToLowerInvariant()))
+            if (evidence is not null && RebuiltAtTheState.Contains(entry.Key))
             {
-                // Classified but not in this database: the classification is newer than the
-                // node's schema. Stated in the log; the schema fingerprint in the manifest is
-                // what the state will refuse on if it matters.
-                LogEvents.PackTableAbsent(_logger, table);
                 continue;
             }
 
-            var rows = await _mysql.CountAsync(table, column, site.PacsId, cancellationToken);
+            if (fingerprint.Tables.ContainsKey(entry.Key.ToLowerInvariant()))
+            {
+                tables.Add(entry);
+                continue;
+            }
+
+            // Classified but not in this database: the classification is newer than the node's
+            // schema. Stated in the log; the schema fingerprint in the manifest is what the state
+            // will refuse on if it matters.
+            LogEvents.PackTableAbsent(_logger, entry.Key);
+            absent.Add(entry.Key);
+        }
+
+        var attempts = evidence?.Attempts ?? 1;
+        for (var attempt = 1; ; attempt++)
+        {
+            if (Directory.Exists(directory))
+            {
+                // A previous attempt died between writing and recording, or the books moved under
+                // it. Cut it again from scratch: the snapshot is whole, so the re-cut supersedes
+                // anything half-written.
+                Directory.Delete(directory, recursive: true);
+            }
+
+            Directory.CreateDirectory(Path.Combine(directory, PackEnvelope.DataDirectory));
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var controls = evidence is null ? null : await evidence.ControlsAsync(site.PacsId, today, cancellationToken);
+            var watermarkFrom = await _mysql.WatermarkAsync(cancellationToken);
+            var (counts, empty) = await CutAsync(tables, site.PacsId, directory, cancellationToken);
+            var watermarkTo = await _mysql.WatermarkAsync(cancellationToken);
+
+            List<string>? attachments = null;
+            if (evidence is not null)
+            {
+                // Each table is its own transaction, so a posting during the cut can put the voucher
+                // in one file and its account in the next. Counts and totals are read again: if
+                // anything moved, the pack is cut again, and if it keeps moving none is written.
+                var moved = await MovedAsync(evidence, controls!, tables, counts, site.PacsId, today, cancellationToken);
+                if (moved is not null)
+                {
+                    if (attempt >= attempts)
+                    {
+                        Directory.Delete(directory, recursive: true);
+                        throw new InvalidOperationException($"The books kept moving while {packId} was cut ({moved}; {attempts} attempt(s)). No pack was written; the next one is tried shortly.");
+                    }
+
+                    LogEvents.LedgerPackMoved(_logger, attempt, attempts, moved);
+                    continue;
+                }
+
+                attachments = await WriteChecksAsync(directory, controls!, await evidence.InvariantsAsync(site.PacsId, cancellationToken), cancellationToken);
+            }
+
+            var manifest = new PackManifest
+            {
+                PacsId = site.PacsId,
+                State = site.StateCode,
+                PackType = PackType.Ledger,
+                PackSeq = seq,
+                PrevPackHash = cursor.LastHash,
+                WatermarkFrom = watermarkFrom,
+                WatermarkTo = watermarkTo,
+                SchemaFingerprint = fingerprint.FingerprintHash,
+                ProducedAt = DateTimeOffset.UtcNow,
+                ProducerVersion = o.ProducerVersion,
+                Tables = [],
+                EmptyTables = evidence is null ? null : empty,
+                AbsentTables = evidence is null ? null : absent,
+                ClassificationSha256 = evidence is null ? null : await Sha256Async(Resolve(o.ClassificationPath), cancellationToken),
+                IdBlockRequests = Requests(usage)
+            };
+
+            return await SealAsync(directory, packId, manifest, counts, empty.Count, attachments, ledger, state, o, Resolve, cancellationToken);
+        }
+    }
+
+    /// <summary>The analytics snapshot is rebuilt at the state from the rows themselves (D-OFF-5); sending it would overwrite what the state built.</summary>
+    private static readonly HashSet<string> RebuiltAtTheState = new(StringComparer.OrdinalIgnoreCase) { "bdp_factsnapshot", "bdp_snapshotrun" };
+
+    private async Task<(Dictionary<string, long> Counts, List<string> Empty)> CutAsync(
+        List<KeyValuePair<string, string>> tables, string pacsId, string directory, CancellationToken ct)
+    {
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        var empty = new List<string>();
+        foreach (var (table, column) in tables)
+        {
+            ct.ThrowIfCancellationRequested();
+            var rows = await _mysql.CountAsync(table, column, pacsId, ct);
             if (rows == 0)
             {
-                skipped++;
+                empty.Add(table);
                 continue;
             }
 
-            await _mysql.DumpRowsAsync(table, column, site.PacsId, Path.Combine(directory, PackEnvelope.DataDirectory, table + ".sql"), cancellationToken);
+            await _mysql.DumpRowsAsync(table, column, pacsId, Path.Combine(directory, PackEnvelope.DataDirectory, table + ".sql"), ct);
             counts[table] = rows;
         }
 
-        var watermarkTo = await _mysql.WatermarkAsync(cancellationToken);
+        return (counts, empty);
+    }
 
-        var manifest = new PackManifest
+    private async Task<string?> MovedAsync(
+        IPackEvidence evidence, SocietyControls before, List<KeyValuePair<string, string>> tables, Dictionary<string, long> counts,
+        string pacsId, DateOnly today, CancellationToken ct)
+    {
+        var after = await evidence.ControlsAsync(pacsId, today, ct);
+        var section = before.Digests.Keys.FirstOrDefault(k => before.Digests[k] != after.Digests.GetValueOrDefault(k));
+        if (section is not null)
         {
-            PacsId = site.PacsId,
-            State = site.StateCode,
-            PackType = PackType.Ledger,
-            PackSeq = seq,
-            PrevPackHash = cursor.LastHash,
-            WatermarkFrom = watermarkFrom,
-            WatermarkTo = watermarkTo,
-            SchemaFingerprint = fingerprint.FingerprintHash,
-            ProducedAt = DateTimeOffset.UtcNow,
-            ProducerVersion = o.ProducerVersion,
-            Tables = []
-        };
+            return $"control totals {section}";
+        }
 
+        foreach (var (table, column) in tables)
+        {
+            var now = await _mysql.CountAsync(table, column, pacsId, ct);
+            if (now != counts.GetValueOrDefault(table))
+            {
+                return $"{table}: {counts.GetValueOrDefault(table)} row(s) when cut, {now} after";
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<List<string>> WriteChecksAsync(string directory, SocietyControls controls, SocietyInvariants invariants, CancellationToken ct)
+    {
+        var checks = Path.Combine(directory, PackEnvelope.ChecksDirectory);
+        Directory.CreateDirectory(checks);
+        await File.WriteAllBytesAsync(Path.Combine(checks, PackEvidence.ControlsFile), JsonSerializer.SerializeToUtf8Bytes(controls, PackEvidence.Json), ct);
+        var report = JsonSerializer.SerializeToUtf8Bytes(invariants, PackEvidence.Json);
+        await File.WriteAllBytesAsync(Path.Combine(checks, PackEvidence.InvariantsFile), report, ct);
+
+        // And where the support bundle picks it up: the pack's copy may be encrypted to the state.
+        var logs = Path.Combine(_installer.Value.DataRoot, "logs", "sync");
+        Directory.CreateDirectory(logs);
+        await File.WriteAllBytesAsync(Path.Combine(logs, PackEvidence.InvariantsFile), report, ct);
+        return [PackEvidence.ControlsFile, PackEvidence.InvariantsFile];
+    }
+
+    private List<IdBlockRequest>? Requests(IReadOnlyList<IdBlockUsage> usage)
+    {
+        var due = usage.Where(u => _blocks!.NeedsMore(u))
+            .Select(u => new IdBlockRequest { Table = u.Table, UsedPercent = u.UsedPercent, NextId = u.NextId, Hi = u.Hi }).ToList();
+        return due.Count == 0 ? null : due;
+    }
+
+    private static async Task<string> Sha256Async(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct)).ToLowerInvariant();
+    }
+
+    private async Task<(string Directory, PackManifest Manifest)> SealAsync(
+        string directory, string packId, PackManifest manifest, Dictionary<string, long> counts, long skipped, List<string>? attachments,
+        PackLedger ledger, PackLedger.State state, PacksOptions o, Func<string, string> resolve, CancellationToken cancellationToken)
+    {
         using var signer = await SiteSignerAsync(o, cancellationToken);
-        var recipient = string.IsNullOrWhiteSpace(o.RecipientPublicKeyPath) ? null : await File.ReadAllTextAsync(Resolve(o.RecipientPublicKeyPath), cancellationToken);
-        var written = await PackEnvelope.WriteAsync(directory, manifest, counts, signer?.Signer, recipient, cancellationToken);
+        var recipient = string.IsNullOrWhiteSpace(o.RecipientPublicKeyPath) ? null : await File.ReadAllTextAsync(resolve(o.RecipientPublicKeyPath), cancellationToken);
+        var written = await PackEnvelope.WriteAsync(directory, manifest, counts, signer?.Signer, recipient, attachments, cancellationToken);
 
         var hash = await PackEnvelope.ManifestHashAsync(directory, cancellationToken);
-        PackLedger.RecordProduced(state, PackType.Ledger, seq, hash, packId);
+        PackLedger.RecordProduced(state, PackType.Ledger, manifest.PackSeq, hash, packId);
         await ledger.SaveAsync(state, cancellationToken);
 
         var totalRows = counts.Values.Sum();

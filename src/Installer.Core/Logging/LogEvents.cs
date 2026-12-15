@@ -155,4 +155,30 @@ internal static partial class LogEvents
 
     [LoggerMessage(EventId = 1106, Level = LogLevel.Error, Message = "Pack {Pack} REJECTED ({Refusal}): {Why}")]
     public static partial void PackRejected(ILogger logger, string pack, string refusal, string why);
+
+    [LoggerMessage(EventId = 1107, Level = LogLevel.Warning,
+        Message = "Table {Table} has used {Percent}% of its id block (next id {Next}, end {Hi}). The next ledger pack asks the state for another.")]
+    public static partial void IdBlockNearlyUsed(ILogger logger, string table, int percent, long next, long hi);
+
+    [LoggerMessage(EventId = 1108, Level = LogLevel.Error,
+        Message = "Table {Table} has no ids left in its block: new rows are refused until a policy pack brings the next block.")]
+    public static partial void IdBlockStopped(ILogger logger, string table);
+
+    [LoggerMessage(EventId = 1109, Level = LogLevel.Information, Message = "Table {Table} numbers new rows again, in block {Lo}-{Hi}.")]
+    public static partial void IdBlockResumed(ILogger logger, string table, long lo, long hi);
+
+    [LoggerMessage(EventId = 1110, Level = LogLevel.Critical,
+        Message = "Table {Table} numbered rows OUTSIDE its id block (next id {Next}, block ended at {Hi}). Those ids belong to the state. No ledger pack is written until this is resolved.")]
+    public static partial void IdBlockOverflow(ILogger logger, string table, long next, long hi);
+
+    [LoggerMessage(EventId = 1111, Level = LogLevel.Information,
+        Message = "The books moved while the pack was being cut (attempt {Attempt} of {Attempts}): {What}. Cutting it again.")]
+    public static partial void LedgerPackMoved(ILogger logger, int attempt, int attempts, string what);
+
+    [LoggerMessage(EventId = 1112, Level = LogLevel.Warning,
+        Message = "Accounting invariants at this cut: {Findings}. The pack carries them; the audit team sees the same list.")]
+    public static partial void InvariantFindings(ILogger logger, string findings);
+
+    [LoggerMessage(EventId = 1113, Level = LogLevel.Information, Message = "{Count} state-owned master table(s) are read-only for the application account.")]
+    public static partial void MastersReadOnly(ILogger logger, int count);
 }
