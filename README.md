@@ -760,8 +760,13 @@ set here.
 | `Monitoring` | poll / disk / drift / cert / clock intervals | 60 s / 900 s / 3600 s / 6 h / 30 min | overridable from the `.epcfg` |
 
 **The sync agent's settings.** The installer writes `<DataRoot>/config/node.json` with the settings it ran
-with, and the service map gives the agent `Installer__DataRoot` so it finds them. To change a switch on an
-installed node, edit `node.json` and restart `epacs-ePACSSync`. Environment variables still win.
+with, and the service map gives the agent `Installer__DataRoot` so it finds them. Environment variables still win.
+
+**Decide the `OfflineNode` switches before the install.** On an installed node, `PackEvidence` can be turned on or
+off in `node.json` followed by a restart of `epacs-ePACSSync`; turning it on needs `society_controls.sql` and
+`accounting_invariants.sql` copied from the medium's `config/` into `<DataRoot>/config/` first. The other two do not
+undo themselves: `MastersReadOnly: false` leaves the account's per-table rights as they are, and `IdBlocks: false`
+leaves the counters and any stop trigger in place and makes the node refuse packs that carry blocks.
 
 Secrets the installer generates (MySQL root and application passwords, `backup.kek`) live in
 the secret store under `<DataRoot>/keys/master.key` (0600, random per node). They are never on
