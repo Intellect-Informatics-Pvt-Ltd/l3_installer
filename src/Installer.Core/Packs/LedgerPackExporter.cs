@@ -150,7 +150,7 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
                     continue;
                 }
 
-                attachments = await WriteChecksAsync(directory, controls!, await evidence.InvariantsAsync(site.PacsId, cancellationToken), cancellationToken);
+                attachments = await WriteChecksAsync(directory, controls!, await evidence.InvariantsAsync(site.PacsId, cancellationToken), await ColumnsAsync(counts.Keys, cancellationToken), cancellationToken);
             }
 
             var manifest = new PackManifest
@@ -224,11 +224,12 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
         return null;
     }
 
-    private async Task<List<string>> WriteChecksAsync(string directory, SocietyControls controls, SocietyInvariants invariants, CancellationToken ct)
+    private async Task<List<string>> WriteChecksAsync(string directory, SocietyControls controls, SocietyInvariants invariants, SortedDictionary<string, List<PackColumn>> columns, CancellationToken ct)
     {
         var checks = Path.Combine(directory, PackEnvelope.ChecksDirectory);
         Directory.CreateDirectory(checks);
         await File.WriteAllBytesAsync(Path.Combine(checks, PackEvidence.ControlsFile), JsonSerializer.SerializeToUtf8Bytes(controls, PackEvidence.Json), ct);
+        await File.WriteAllBytesAsync(Path.Combine(checks, PackEvidence.ColumnsFile), JsonSerializer.SerializeToUtf8Bytes(columns, PackEvidence.Json), ct);
         var report = JsonSerializer.SerializeToUtf8Bytes(invariants, PackEvidence.Json);
         await File.WriteAllBytesAsync(Path.Combine(checks, PackEvidence.InvariantsFile), report, ct);
 
@@ -236,7 +237,33 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
         var logs = Path.Combine(_installer.Value.DataRoot, "logs", "sync");
         Directory.CreateDirectory(logs);
         await File.WriteAllBytesAsync(Path.Combine(logs, PackEvidence.InvariantsFile), report, ct);
-        return [PackEvidence.ControlsFile, PackEvidence.InvariantsFile];
+        return [PackEvidence.ControlsFile, PackEvidence.InvariantsFile, PackEvidence.ColumnsFile];
+    }
+
+    /// <summary>
+    /// What each column was on the node. The state stages the rows in these types and compares them with what its own
+    /// tables hold after the load, so a column that is narrower, rounded or in another place there is found and not stored.
+    /// </summary>
+    private async Task<SortedDictionary<string, List<PackColumn>>> ColumnsAsync(IEnumerable<string> tables, CancellationToken ct)
+    {
+        var wanted = tables.ToDictionary(t => t, t => t, StringComparer.OrdinalIgnoreCase);
+        var result = new SortedDictionary<string, List<PackColumn>>(StringComparer.Ordinal);
+        foreach (var row in await _mysql.QueryAsync(
+                     "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() " +
+                     "AND EXTRA NOT LIKE '%VIRTUAL GENERATED%' AND EXTRA NOT LIKE '%STORED GENERATED%' ORDER BY TABLE_NAME, ORDINAL_POSITION", ct))
+        {
+            if (wanted.TryGetValue(row[0]!, out var name))
+            {
+                if (!result.TryGetValue(name, out var list))
+                {
+                    result[name] = list = [];
+                }
+
+                list.Add(new PackColumn(row[1]!, row[2]!));
+            }
+        }
+
+        return result;
     }
 
     private List<IdBlockRequest>? Requests(IReadOnlyList<IdBlockUsage> usage)

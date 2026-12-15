@@ -134,7 +134,7 @@ dotnet test    ePACS.Installer.sln -c Release --no-build \
     --logger "trx;LogFileName=installer.trx" --results-directory artifacts/test-results
 ```
 
-Expected on a machine without MySQL: `Passed! - Failed: 0, Passed: 460, Skipped: 19, Total: 479`.
+Expected on a machine without MySQL: `Passed! - Failed: 0, Passed: 461, Skipped: 19, Total: 480`.
 The 19 are named in the evidence pack with the reason each skipped. With a MySQL reachable:
 
 ```bash
@@ -150,8 +150,15 @@ and drop tables in; the tests create `pk_live_*` tables and drop them.
 The offline-node round trip (`OfflineNodeLiveTests`) also needs `EPACS_TEST_META` (a checkout of
 `l2r2-platform-build` at `r2-stable-offline`) and `EPACS_TEST_SITEDATA` (an unsigned `.epdata` cut by
 `ops/l2r2 db carve-out` with `L2R2_OFFLINE_NODES` on). It loads the real baseline into
-`epacs_offline_live` and drops it. `EPACS_TEST_PACK_OUT=<dir>` keeps the ledger pack for
-`db/offline/bench_ingest.py`.
+`epacs_offline_live` and drops it. `EPACS_TEST_PACK_OUT=<dir>` keeps the ledger pack. Sign it
+and it goes into a state database with `ops/l2r2 pack ingest` (`l2r2-platform-build`, same branch), which is the whole
+round trip.
+
+**The site's signing key.** Set `EPACS_Packs__SigningPfxPath` to the `.pfx` and `EPACS_SITE_PFX_PASSWORD` to its password for
+the install only. The installer proves the key opens, copies it to `<DataRoot>/keys/site.pfx` (owner read/write only), keeps
+the password in the node's secret store and prints the thumbprint for `ops/l2r2 offline mark --site-key`. The sync agent then
+signs without the variable and without the delivery medium. A pack also carries `checks/columns.json`, the node's column types;
+the state refuses a pack without it.
 
 Render the evidence pack from any TRX:
 

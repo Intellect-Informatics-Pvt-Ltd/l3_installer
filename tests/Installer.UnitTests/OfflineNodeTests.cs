@@ -206,7 +206,7 @@ public sealed class OfflineNodeTests : IDisposable
         manifest.EmptyTables.Should().Equal("fa_vouchermain");
         manifest.AbsentTables.Should().Equal("sb_new");
         manifest.ClassificationSha256.Should().HaveLength(64);
-        manifest.Attachments!.Select(a => a.Name).Should().Equal(PackEvidence.ControlsFile, PackEvidence.InvariantsFile);
+        manifest.Attachments!.Select(a => a.Name).Should().Equal(PackEvidence.ControlsFile, PackEvidence.InvariantsFile, PackEvidence.ColumnsFile);
         var invariants = JsonSerializer.Deserialize<SocietyInvariants>(File.ReadAllBytes(Path.Combine(dir, "checks", PackEvidence.InvariantsFile)))!;
         invariants.Findings.Should().Equal(new Dictionary<string, long> { ["1-UNBALANCED-VOUCHERS"] = 2 });
 
@@ -382,6 +382,8 @@ public sealed class OfflineNodeTests : IDisposable
         public Task<IReadOnlyList<string?[]>> QueryAsync(string sql, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<string?[]>>(sql.Contains("TRIGGER_NAME", StringComparison.Ordinal)
                 ? [.. Triggers.Keys.Select(k => new string?[] { k })]
+                : sql.Contains("COLUMN_TYPE", StringComparison.Ordinal)
+                ? [.. Rows.Keys.Select(t => new string?[] { t, "Id", "bigint" })]
                 : [.. Counters.Select(c => new[] { c.Key, c.Value.ToString(CultureInfo.InvariantCulture) })]);
 
         public Task ExecuteAsync(string sql, CancellationToken ct)

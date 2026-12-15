@@ -27,6 +27,9 @@ public sealed record SocietyInvariants
     public required IReadOnlyList<string> Lines { get; init; }
 }
 
+/// <summary>One column as the node has it: <c>checks/columns.json</c>, per table, in order. Generated columns are left out; nobody can write them.</summary>
+public sealed record PackColumn(string Name, string Type);
+
 public interface IPackEvidence
 {
     bool Enabled { get; }
@@ -46,6 +49,7 @@ public sealed class PackEvidence : IPackEvidence
     public const string InvariantsSql = "accounting_invariants.sql";
     public const string ControlsFile = "controls.json";
     public const string InvariantsFile = "invariants.json";
+    public const string ColumnsFile = "columns.json";
 
     private readonly IMySqlAccess _mysql;
     private readonly IOptions<OfflineNodeOptions> _options;

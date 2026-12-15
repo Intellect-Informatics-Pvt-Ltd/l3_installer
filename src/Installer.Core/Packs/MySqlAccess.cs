@@ -125,7 +125,7 @@ public sealed class MySqlAccess : IMySqlAccess
         var where = column is null ? "" : $" --where=\"`{Escape(column)}`='{value?.Replace("'", "''", StringComparison.Ordinal)}'\"";
         var args =
             $"--host=127.0.0.1 --port={_services.Value.MySql.Port.ToString(CultureInfo.InvariantCulture)} --user=root " +
-            "--no-create-info --replace --skip-triggers --single-transaction --hex-blob --set-gtid-purged=OFF --skip-comments " +
+            "--no-create-info --replace --complete-insert --skip-triggers --single-transaction --hex-blob --set-gtid-purged=OFF --skip-comments " +
             $"--result-file=\"{outputFile}\"{where} {DatabaseName} {DumpTableArgument(table)}";
         var env = password is null ? null : new Dictionary<string, string>(StringComparer.Ordinal) { ["MYSQL_PWD"] = password };
         var result = await _runner.RunAsync(Bin("mysqldump"), args, secrets: password is null ? null : [password], environment: env, cancellationToken: ct);

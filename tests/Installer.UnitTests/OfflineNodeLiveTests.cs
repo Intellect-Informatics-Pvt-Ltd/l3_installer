@@ -98,7 +98,9 @@ public sealed class OfflineNodeLiveTests : IDisposable
         var (dir, ledger) = await exporter.ExportAsync(site);
         (ledger.Tables.Count + ledger.EmptyTables!.Count + ledger.AbsentTables!.Count + 2).Should()
             .Be((await TableClassification.LoadAsync(Path.Combine(config, "pacs-table-classification.json"))).Society.Count, "every society table but the two the state rebuilds is accounted for");
-        ledger.Attachments.Should().HaveCount(2);
+        ledger.Attachments.Should().HaveCount(3);
+        (await File.ReadAllTextAsync(Path.Combine(dir, PackEnvelope.ChecksDirectory, PackEvidence.ColumnsFile))).Should()
+            .Contain("created_at", "a column with a default is still the node's to send").And.Contain("decimal(18,2)");
         ledger.IdBlockRequests.Should().ContainSingle(r => r.Table == "cus_dividendpayments" && r.UsedPercent == 80);
 
         // ── Out of ids: the next insert is refused, by name ────────────────
