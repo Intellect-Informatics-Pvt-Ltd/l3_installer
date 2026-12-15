@@ -247,11 +247,13 @@ public sealed class OfflineNodeTests : IDisposable
 
     // ── What the sync agent is told ──────────────────────────────────────────
 
-    private OfflineNodeSetup Setup(OfflineNodeOptions offline) => new(
+    private SharedKernel.Security.SecretStore Secrets() => new(Options.Create(new InstallerOptions { DataRoot = _root }), NullLogger<SharedKernel.Security.SecretStore>.Instance);
+
+    private OfflineNodeSetup Setup(OfflineNodeOptions offline, string? pfx = null, string env = "EPACS_TEST_NO_SUCH_VARIABLE") => new(
         Options.Create(new InstallerOptions { DataRoot = _root, BinaryRoot = "/opt/epacs", ExpectedSigningThumbprint = "AB12" }),
         Options.Create(new ServicesOptions { MySql = new MySqlServiceOptions { Port = 3399, DatabaseName = "node_db" } }),
-        Options.Create(new PacksOptions { SigningPfxPath = "/data/epacs/keys/site.pfx", ExportIntervalMinutes = 60 }),
-        Options.Create(offline), Mock.Of<IMasterTableGrants>());
+        Options.Create(new PacksOptions { SigningPfxPath = pfx, SigningPfxPasswordEnv = env, ExportIntervalMinutes = 60 }),
+        Options.Create(offline), Mock.Of<IMasterTableGrants>(), Secrets());
 
     private async Task<VerifiedMedia> MediaAsync()
     {
@@ -273,8 +275,50 @@ public sealed class OfflineNodeTests : IDisposable
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IOptions<InstallerOptions>>().Value.Should().Match<InstallerOptions>(o => o.DataRoot == _root && o.BinaryRoot == "/opt/epacs" && o.ExpectedSigningThumbprint == "AB12");
         provider.GetRequiredService<IOptions<ServicesOptions>>().Value.MySql.Should().Match<MySqlServiceOptions>(m => m.Port == 3399 && m.DatabaseName == "node_db");
-        provider.GetRequiredService<IOptions<PacksOptions>>().Value.Should().Match<PacksOptions>(p => p.ExportIntervalMinutes == 60 && p.ApplyIntervalMinutes == 5 && p.SigningPfxPath == "/data/epacs/keys/site.pfx" && p.Root == "${DataRoot}/packs");
+        provider.GetRequiredService<IOptions<PacksOptions>>().Value.Should().Match<PacksOptions>(p => p.ExportIntervalMinutes == 60 && p.ApplyIntervalMinutes == 5 && p.SigningPfxPath == null && p.Root == "${DataRoot}/packs");
         provider.GetRequiredService<IOptions<OfflineNodeOptions>>().Value.Should().Match<OfflineNodeOptions>(o => o.IdBlocks && !o.PackEvidence && !o.MastersReadOnly);
+    }
+
+    [Fact]
+    public async Task The_site_key_and_its_password_stay_on_the_node_so_the_agent_can_sign_after_a_restart()
+    {
+        var env = $"EPACS_TEST_PFX_{Guid.NewGuid():N}";
+        var password = Guid.NewGuid().ToString("N");
+        var delivered = Path.Combine(_root, "usb", "site.pfx");
+        Directory.CreateDirectory(Path.GetDirectoryName(delivered)!);
+        string thumbprint;
+        using (var rsa = System.Security.Cryptography.RSA.Create(2048))
+        {
+            var request = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=site", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            thumbprint = cert.Thumbprint;
+            await File.WriteAllBytesAsync(delivered, cert.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pkcs12, password));
+        }
+
+        var media = await MediaAsync();
+        var refused = () => Setup(new OfflineNodeOptions(), delivered, env).PrepareAsync(media);
+        (await refused.Should().ThrowAsync<System.Security.Cryptography.CryptographicException>()).Which.Message.Should().Contain("no password was given").And.Contain(env);
+
+        Environment.SetEnvironmentVariable(env, password);
+        try
+        {
+            (await Setup(new OfflineNodeOptions(), delivered, env).PrepareAsync(media)).Should().Contain(s => s.Contains(thumbprint));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(env, null);
+        }
+
+        // As the agent after a reboot: no variable, the delivery medium gone, only what node.json and the store say.
+        Directory.Delete(Path.GetDirectoryName(delivered)!, recursive: true);
+        (await File.ReadAllTextAsync(OfflineNodeSetup.PathFor(_root))).Should().NotContain(password);
+        var packs = new ConfigurationBuilder().AddJsonFile(OfflineNodeSetup.PathFor(_root)).Build().GetSection(PacksOptions.SectionName).Get<PacksOptions>()!;
+        using var opened = await SiteKey.OpenAsync(packs.SigningPfxPath!, packs, Secrets(), CancellationToken.None);
+        opened.Thumbprint.Should().Be(thumbprint);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(packs.SigningPfxPath!).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     [Fact]

@@ -41,6 +41,7 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
     private readonly ILogger<LedgerPackExporter> _logger;
     private readonly IIdBlockEngine? _blocks;
     private readonly IPackEvidence? _evidence;
+    private readonly ISecretStore? _secrets;
 
     public LedgerPackExporter(
         IMySqlAccess mysql,
@@ -50,8 +51,10 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
         IOptions<ServicesOptions> services,
         ILogger<LedgerPackExporter> logger,
         IIdBlockEngine? blocks = null,
-        IPackEvidence? evidence = null)
+        IPackEvidence? evidence = null,
+        ISecretStore? secrets = null)
     {
+        _secrets = secrets;
         _blocks = blocks;
         _evidence = evidence;
         _mysql = mysql;
@@ -277,16 +280,7 @@ public sealed class LedgerPackExporter : ILedgerPackExporter
             return null;
         }
 
-        if (!File.Exists(o.SigningPfxPath))
-        {
-            throw new FileNotFoundException("Packs:SigningPfxPath names a file that does not exist. A pack that silently went out unsigned would be refused by the state and nobody here would know why.", o.SigningPfxPath);
-        }
-
-        var password = Environment.GetEnvironmentVariable(o.SigningPfxPasswordEnv);
-        // EphemeralKeySet is refused on macOS; the default flags keep the key in memory on Linux
-        // and Windows anyway for a certificate that is never added to a store.
-        var flags = OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
-        var cert = X509CertificateLoader.LoadPkcs12(await File.ReadAllBytesAsync(o.SigningPfxPath, ct), password, flags);
+        var cert = await SiteKey.OpenAsync(o.SigningPfxPath, o, _secrets, ct);
         return new SiteSigner(cert);
     }
 

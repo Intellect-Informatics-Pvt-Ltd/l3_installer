@@ -2,6 +2,7 @@ using System.Text.Json;
 using Installer.Core.Pipeline;
 using Microsoft.Extensions.Options;
 using SharedKernel.Configuration;
+using SharedKernel.Security;
 
 namespace Installer.Core.Packs;
 
@@ -34,12 +35,14 @@ public sealed class OfflineNodeSetup : IOfflineNodeSetup
     private readonly IOptions<ServicesOptions> _services;
     private readonly IOptions<PacksOptions> _packs;
     private readonly IOptions<OfflineNodeOptions> _offline;
+    private readonly ISecretStore _secrets;
     private readonly IMasterTableGrants _grants;
 
     public OfflineNodeSetup(
         IOptions<InstallerOptions> installer, IOptions<ServicesOptions> services, IOptions<PacksOptions> packs,
-        IOptions<OfflineNodeOptions> offline, IMasterTableGrants grants)
+        IOptions<OfflineNodeOptions> offline, IMasterTableGrants grants, ISecretStore secrets)
     {
+        _secrets = secrets;
         _installer = installer;
         _services = services;
         _packs = packs;
@@ -75,6 +78,14 @@ public sealed class OfflineNodeSetup : IOfflineNodeSetup
             File.Copy(source, Path.Combine(config, name), overwrite: true);
         }
 
+        var packs = JsonSerializer.Deserialize<PacksOptions>(JsonSerializer.Serialize(_packs.Value))!;
+        if (!string.IsNullOrWhiteSpace(packs.SigningPfxPath))
+        {
+            var (key, thumbprint) = await SiteKey.KeepAsync(i.DataRoot, packs, _secrets, cancellationToken);
+            packs.SigningPfxPath = key;
+            steps.Add($"Site key {thumbprint} opens and is kept on the node; the state must have this thumbprint on record (ops/l2r2 offline mark --site-key).");
+        }
+
         var node = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["//"] = "Written by the installer: the settings it installed this node with, read by the sync agent. Change a switch here and restart the agent.",
@@ -88,7 +99,7 @@ public sealed class OfflineNodeSetup : IOfflineNodeSetup
                 MySql = new { _services.Value.MySql.Port, _services.Value.MySql.DatabaseName, _services.Value.MySql.ApplicationUser },
                 Sync = new { _services.Value.Sync.HealthPort }
             },
-            [PacksOptions.SectionName] = _packs.Value,
+            [PacksOptions.SectionName] = packs,
             [OfflineNodeOptions.SectionName] = _offline.Value
         };
         await File.WriteAllTextAsync(PathFor(i.DataRoot), JsonSerializer.Serialize(node, Json), cancellationToken);
