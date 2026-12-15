@@ -23,7 +23,8 @@ on:
     # lands first; r2-dev-stable is every other module's mainline (13 Dec 2026: listed so the gate
     # runs the day this repository adopts it). A CI that ran only on master would have watched none of 2026-08-29 or
     # 2026-09-13 happen.
-    branches: [master, r2-dev-stable, 'baseline/**']
+    # r2-stable-offline: the offline-node work, tested here and NOT in build.yml, so it publishes no package.
+    branches: [master, r2-dev-stable, r2-stable-offline, 'baseline/**']
   pull_request:
   workflow_dispatch:
 
